@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
-const API_BASE = "/api";
+const API_BASE =
+  "https://quickdesk-951657247.development.catalystserverless.com/server/quickdesk-function";
 
 const INITIAL_FORM = {
   title: "",
