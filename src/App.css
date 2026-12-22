@@ -937,3 +937,31 @@ tbody tr:hover {
     align-items: center;
     justify-content: center;
 }
+
+/* Center the login card */
+.login-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: 20px;
+  box-sizing: border-box;
+  background: #f6f7fb;
+}
+
+.login-card {
+  margin: auto;
+  width: 100%;
+  max-width: 460px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.login-btn {
+  display: block;
+  margin: 24px auto 12px;
+}
+
+.login-footer {
+  display: block;
+}
