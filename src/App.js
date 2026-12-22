@@ -52,8 +52,8 @@ function App() {
     description: "",
     customer_name: "",
     email: "",
-    category: "Technical Support",
-    priority: "Medium"
+    category: "Technical",
+    priority_status: "Medium"
   });
 
   const [search, setSearch] = useState("");
@@ -71,11 +71,17 @@ function App() {
         throw new Error("Catalyst SDK is not initialized");
       }
 
-      const authResult =
-        await window.catalyst.auth.isUserAuthenticated();
+      let authResult = null;
+
+      try {
+        authResult =
+          await window.catalyst.auth.isUserAuthenticated();
+      } catch (error) {
+        // Not logged in yet: show the login screen without an error
+        console.log("User is not logged in:", error);
+      }
 
       if (!authResult) {
-        setLoading(false);
         return;
       }
 
@@ -110,14 +116,14 @@ function App() {
       setTickets([]);
       setSelectedTicket(null);
 
-      // Sign out through Catalyst and redirect to login.
-      window.catalyst.auth.signOut(LOGIN_URL);
+      // Sign out through Catalyst and return to this website.
+      window.catalyst.auth.signOut(window.location.origin);
 
     } catch (err) {
       console.error("Logout error:", err);
 
       // Fallback navigation.
-      window.location.replace(LOGIN_URL);
+      window.location.replace(window.location.origin);
     }
   }
 
@@ -147,8 +153,8 @@ function App() {
         description: "",
         customer_name: "",
         email: "",
-        category: "Technical Support",
-        priority: "Medium"
+        category: "Technical",
+        priority_status: "Medium"
       });
 
       await loadTickets();
@@ -665,7 +671,7 @@ function App() {
                       })
                     }
                   >
-                    <option>Technical Support</option>
+                    <option value="Technical">Technical Support</option>
                     <option>Billing</option>
                     <option>Account</option>
                     <option>General</option>
@@ -673,11 +679,11 @@ function App() {
 
                   <select
                     style={styles.input}
-                    value={form.priority}
+                    value={form.priority_status}
                     onChange={event =>
                       setForm({
                         ...form,
-                        priority: event.target.value
+                        priority_status: event.target.value
                       })
                     }
                   >
