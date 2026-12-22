@@ -170,8 +170,14 @@ function App() {
           );
         }
 
-        const authResult =
-          await window.catalyst.auth.isUserAuthenticated();
+        let authResult = null;
+
+        try {
+          authResult =
+            await window.catalyst.auth.isUserAuthenticated();
+        } catch (error) {
+          console.log("User is not logged in:", error);
+        }
 
         if (!authResult?.content) {
           if (active) {
