@@ -60,6 +60,7 @@ function App() {
 
   const isAdmin = Boolean(user?.is_admin);
 
+  // AUTHENTICATION
   useEffect(() => {
     checkAuthentication();
   }, []);
@@ -84,22 +85,54 @@ function App() {
 
       await loadTickets();
     } catch (err) {
-      console.error(err);
+      console.error("Authentication error:", err);
       setError(err.message);
     } finally {
       setLoading(false);
     }
   }
 
+  // LOGOUT
+  function logout() {
+    const confirmed = window.confirm(
+      "Are you sure you want to logout?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      // Clear application-specific stored tokens, if present.
+      localStorage.removeItem("access_token");
+      localStorage.removeItem("refresh_token");
+
+      // Clear the current user from the React application.
+      setUser(null);
+      setTickets([]);
+      setSelectedTicket(null);
+
+      // Sign out through Catalyst and redirect to login.
+      window.catalyst.auth.signOut(LOGIN_URL);
+
+    } catch (err) {
+      console.error("Logout error:", err);
+
+      // Fallback navigation.
+      window.location.replace(LOGIN_URL);
+    }
+  }
+
+  // LOAD TICKETS
   async function loadTickets() {
     try {
       const data = await apiRequest("/tickets");
       setTickets(data || []);
     } catch (err) {
+      console.error("Load tickets error:", err);
       setError(err.message);
     }
   }
 
+  // CREATE TICKET
   async function createTicket(event) {
     event.preventDefault();
 
@@ -126,6 +159,7 @@ function App() {
     }
   }
 
+  // OPEN TICKET DETAILS
   async function openTicket(ticket) {
     try {
       setSelectedTicket(ticket);
@@ -137,12 +171,14 @@ function App() {
 
       setComments(commentData || []);
       setActivities(activityData || []);
+
     } catch (err) {
       alert(err.message);
       setSelectedTicket(null);
     }
   }
 
+  // REFRESH CONVERSATION
   async function refreshTicketConversation() {
     if (!selectedTicket) return;
 
@@ -155,6 +191,7 @@ function App() {
     setActivities(activityData || []);
   }
 
+  // SEND COMMENT
   async function sendComment(event) {
     event.preventDefault();
 
@@ -176,6 +213,7 @@ function App() {
       setCommentText("");
 
       await refreshTicketConversation();
+
     } catch (err) {
       alert(err.message);
     } finally {
@@ -183,6 +221,7 @@ function App() {
     }
   }
 
+  // UPDATE TICKET STATUS
   async function updateStatus(ticketId, status) {
     try {
       await apiRequest(`/tickets/${ticketId}`, {
@@ -197,15 +236,19 @@ function App() {
       setSelectedTicket(updated);
 
       await refreshTicketConversation();
+
     } catch (err) {
       alert(err.message);
     }
   }
 
+  // DELETE TICKET
   async function deleteTicket(ticketId) {
-    if (!window.confirm("Are you sure you want to delete this ticket?")) {
-      return;
-    }
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this ticket?"
+    );
+
+    if (!confirmed) return;
 
     try {
       await apiRequest(`/tickets/${ticketId}`, {
@@ -217,20 +260,13 @@ function App() {
       await loadTickets();
 
       alert("Ticket deleted successfully");
+
     } catch (err) {
       alert(err.message);
     }
   }
 
-  async function logout() {
-    try {
-      await window.catalyst.auth.signOut(window.location.origin);
-    } catch (err) {
-      console.error("Logout error:", err);
-      alert("Unable to log out. Please try again.");
-    }
-  }
-
+  // SEARCH
   const filteredTickets = tickets.filter(ticket => {
     const value = search.toLowerCase();
 
@@ -241,6 +277,7 @@ function App() {
     );
   });
 
+  // DASHBOARD STATISTICS
   const totalTickets = tickets.length;
 
   const openCount = tickets.filter(
@@ -255,6 +292,7 @@ function App() {
     ticket => ticket.STATUS === "Resolved"
   ).length;
 
+  // LOADING
   if (loading) {
     return (
       <div style={styles.center}>
@@ -263,14 +301,18 @@ function App() {
     );
   }
 
+  // LOGIN SCREEN
   if (!user) {
     return (
       <div style={styles.loginPage}>
         <div style={styles.loginCard}>
           <h1>QuickDesk</h1>
+
           <p>Smart Support Ticket Management System</p>
 
-          {error && <p style={styles.error}>{error}</p>}
+          {error && (
+            <p style={styles.error}>{error}</p>
+          )}
 
           <button
             style={styles.primaryButton}
@@ -278,40 +320,58 @@ function App() {
               window.location.href = LOGIN_URL;
             }}
           >
-            Login to QuickDesk
+            Login / Sign Up
           </button>
         </div>
       </div>
     );
   }
 
+  // MAIN DASHBOARD
   return (
     <div style={styles.app}>
+
+      {/* HEADER WITH LOGOUT BUTTON */}
+
       <header style={styles.header}>
+
         <div>
           <h1 style={{ margin: 0 }}>QuickDesk</h1>
+
           <small>Smart Support Management</small>
         </div>
 
         <div style={styles.profile}>
-          <div>
+
+          <div style={styles.userInformation}>
             <strong>
               {user.first_name || user.email}
             </strong>
+
             <div style={{ fontSize: 12 }}>
               {isAdmin ? "Administrator" : "Customer"}
             </div>
           </div>
 
-          <button style={styles.logoutButton} onClick={logout}>
-            Logout
+          <button
+            style={styles.logoutButton}
+            onClick={logout}
+          >
+            ↪ Logout
           </button>
+
         </div>
+
       </header>
 
       <main style={styles.container}>
+
+        {/* TICKET DETAILS PAGE */}
+
         {selectedTicket ? (
+
           <section>
+
             <button
               style={styles.secondaryButton}
               onClick={() => {
@@ -324,11 +384,13 @@ function App() {
             </button>
 
             <div style={styles.detailsCard}>
+
               <h2>{selectedTicket.TITLE}</h2>
 
               <p>{selectedTicket.DESCRIPTION}</p>
 
               <div style={styles.infoGrid}>
+
                 <div>
                   <strong>Customer</strong>
                   <p>{selectedTicket.CUSTOMER_NAME}</p>
@@ -348,12 +410,15 @@ function App() {
                   <strong>Priority</strong>
                   <p>{selectedTicket.PRIORITY_STATUS}</p>
                 </div>
+
               </div>
 
               <div style={styles.statusArea}>
+
                 <strong>Status: </strong>
 
                 {isAdmin ? (
+
                   <select
                     value={selectedTicket.STATUS}
                     onChange={event =>
@@ -368,42 +433,64 @@ function App() {
                     <option value="In Progress">In Progress</option>
                     <option value="Resolved">Resolved</option>
                   </select>
+
                 ) : (
+
                   <span>{selectedTicket.STATUS}</span>
+
                 )}
+
               </div>
+
             </div>
 
+            {/* CONVERSATION AND ACTIVITY */}
+
             <div style={styles.twoColumns}>
+
               <section style={styles.detailsCard}>
+
                 <h2>Conversation</h2>
 
                 <div style={styles.commentList}>
+
                   {comments.length === 0 ? (
+
                     <p>No messages yet. Start the conversation.</p>
+
                   ) : (
+
                     comments.map(comment => (
+
                       <div
                         key={comment.ROWID}
                         style={styles.comment}
                       >
+
                         <div style={styles.commentHeader}>
+
                           <strong>{comment.USER_NAME}</strong>
 
                           <span style={styles.roleBadge}>
                             {comment.USER_ROLE}
                           </span>
+
                         </div>
 
                         <p>{comment.MESSAGE}</p>
 
                         <small>{comment.CREATEDTIME}</small>
+
                       </div>
+
                     ))
+
                   )}
+
                 </div>
 
                 <form onSubmit={sendComment}>
+
                   <textarea
                     style={styles.textarea}
                     placeholder="Write your message..."
@@ -421,18 +508,30 @@ function App() {
                   >
                     {sending ? "Sending..." : "Send Message"}
                   </button>
+
                 </form>
+
               </section>
 
+              {/* ACTIVITY TIMELINE */}
+
               <section style={styles.detailsCard}>
+
                 <h2>Activity Timeline</h2>
 
                 <div style={styles.timeline}>
+
                   {activities.map((activity, index) => (
-                    <div key={activity.rowId || index} style={styles.timelineItem}>
+
+                    <div
+                      key={activity.rowId || index}
+                      style={styles.timelineItem}
+                    >
+
                       <div style={styles.timelineDot} />
 
                       <div>
+
                         <strong>{activity.userName}</strong>
 
                         <p style={{ margin: "6px 0" }}>
@@ -442,46 +541,89 @@ function App() {
                         <small>
                           {activity.createdTime || "Time unavailable"}
                         </small>
+
                       </div>
+
                     </div>
+
                   ))}
+
                 </div>
+
               </section>
+
             </div>
 
             {isAdmin && (
+
               <button
                 style={styles.deleteButton}
-                onClick={() => deleteTicket(selectedTicket.ROWID)}
+                onClick={() =>
+                  deleteTicket(selectedTicket.ROWID)
+                }
               >
                 Delete Ticket
               </button>
+
             )}
+
           </section>
+
         ) : (
+
           <>
+
+            {/* DASHBOARD */}
+
             <h2>
               {isAdmin ? "Admin Dashboard" : "My Tickets"}
             </h2>
 
+            {/* STATISTICS */}
+
             <div style={styles.stats}>
-              <Stat title="Total Tickets" value={totalTickets} />
-              <Stat title="Open" value={openCount} />
-              <Stat title="In Progress" value={progressCount} />
-              <Stat title="Resolved" value={resolvedCount} />
+
+              <Stat
+                title="Total Tickets"
+                value={totalTickets}
+              />
+
+              <Stat
+                title="Open"
+                value={openCount}
+              />
+
+              <Stat
+                title="In Progress"
+                value={progressCount}
+              />
+
+              <Stat
+                title="Resolved"
+                value={resolvedCount}
+              />
+
             </div>
 
+            {/* CREATE TICKET */}
+
             <section style={styles.detailsCard}>
+
               <h2>Create New Ticket</h2>
 
               <form onSubmit={createTicket}>
+
                 <div style={styles.formGrid}>
+
                   <input
                     style={styles.input}
                     placeholder="Ticket title"
                     value={form.title}
                     onChange={event =>
-                      setForm({ ...form, title: event.target.value })
+                      setForm({
+                        ...form,
+                        title: event.target.value
+                      })
                     }
                     required
                   />
@@ -505,7 +647,10 @@ function App() {
                     placeholder="Email address"
                     value={form.email}
                     onChange={event =>
-                      setForm({ ...form, email: event.target.value })
+                      setForm({
+                        ...form,
+                        email: event.target.value
+                      })
                     }
                     required
                   />
@@ -514,7 +659,10 @@ function App() {
                     style={styles.input}
                     value={form.category}
                     onChange={event =>
-                      setForm({ ...form, category: event.target.value })
+                      setForm({
+                        ...form,
+                        category: event.target.value
+                      })
                     }
                   >
                     <option>Technical Support</option>
@@ -527,13 +675,17 @@ function App() {
                     style={styles.input}
                     value={form.priority}
                     onChange={event =>
-                      setForm({ ...form, priority: event.target.value })
+                      setForm({
+                        ...form,
+                        priority: event.target.value
+                      })
                     }
                   >
                     <option>Low</option>
                     <option>Medium</option>
                     <option>High</option>
                   </select>
+
                 </div>
 
                 <textarea
@@ -552,21 +704,32 @@ function App() {
                 <button style={styles.primaryButton}>
                   Create Ticket
                 </button>
+
               </form>
+
             </section>
 
+            {/* TICKET LIST */}
+
             <section style={styles.detailsCard}>
-              <h2>{isAdmin ? "All Tickets" : "My Tickets"}</h2>
+
+              <h2>
+                {isAdmin ? "All Tickets" : "My Tickets"}
+              </h2>
 
               <input
                 style={styles.input}
                 placeholder="Search tickets..."
                 value={search}
-                onChange={event => setSearch(event.target.value)}
+                onChange={event =>
+                  setSearch(event.target.value)
+                }
               />
 
               <div style={{ overflowX: "auto" }}>
+
                 <table style={styles.table}>
+
                   <thead>
                     <tr>
                       <th>Ticket</th>
@@ -578,40 +741,63 @@ function App() {
                   </thead>
 
                   <tbody>
+
                     {filteredTickets.map(ticket => (
+
                       <tr key={ticket.ROWID}>
+
                         <td>{ticket.TITLE}</td>
+
                         <td>{ticket.CUSTOMER_NAME}</td>
+
                         <td>{ticket.PRIORITY_STATUS}</td>
+
                         <td>{ticket.STATUS}</td>
+
                         <td>
+
                           <button
                             style={styles.secondaryButton}
                             onClick={() => openTicket(ticket)}
                           >
                             View Details
                           </button>
+
                         </td>
+
                       </tr>
+
                     ))}
 
                     {filteredTickets.length === 0 && (
+
                       <tr>
                         <td colSpan="5">
                           No tickets found.
                         </td>
                       </tr>
+
                     )}
+
                   </tbody>
+
                 </table>
+
               </div>
+
             </section>
+
           </>
+
         )}
+
       </main>
+
     </div>
   );
 }
+
+// STATISTICS COMPONENT
 
 function Stat({ title, value }) {
   return (
@@ -622,13 +808,17 @@ function Stat({ title, value }) {
   );
 }
 
+// STYLING
+
 const styles = {
+
   app: {
     minHeight: "100vh",
     background: "#f4f5fb",
     fontFamily: "Arial, sans-serif",
     color: "#20233a"
   },
+
   header: {
     background: "#241b48",
     color: "white",
@@ -639,22 +829,41 @@ const styles = {
     flexWrap: "wrap",
     gap: 15
   },
+
   profile: {
     display: "flex",
     alignItems: "center",
     gap: 20
   },
+
+  userInformation: {
+    textAlign: "right"
+  },
+
+  logoutButton: {
+    background: "#ef4444",
+    color: "#ffffff",
+    border: "none",
+    padding: "12px 22px",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontWeight: "bold",
+    fontSize: "14px"
+  },
+
   container: {
     width: "90%",
     maxWidth: 1250,
     margin: "30px auto"
   },
+
   loginPage: {
     minHeight: "100vh",
     display: "grid",
     placeItems: "center",
     background: "#241b48"
   },
+
   loginCard: {
     background: "white",
     padding: 40,
@@ -662,11 +871,13 @@ const styles = {
     textAlign: "center",
     width: "min(350px, 85%)"
   },
+
   center: {
     minHeight: "100vh",
     display: "grid",
     placeItems: "center"
   },
+
   detailsCard: {
     background: "white",
     padding: 25,
@@ -674,23 +885,27 @@ const styles = {
     margin: "20px 0",
     boxShadow: "0 3px 15px rgba(0,0,0,0.05)"
   },
+
   stats: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
     gap: 15
   },
+
   statCard: {
     background: "white",
     padding: 20,
     borderRadius: 12,
     marginTop: 15
   },
+
   formGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
     gap: 12,
     marginBottom: 12
   },
+
   input: {
     width: "100%",
     boxSizing: "border-box",
@@ -700,6 +915,7 @@ const styles = {
     margin: "8px 0",
     fontSize: 14
   },
+
   textarea: {
     width: "100%",
     minHeight: 100,
@@ -711,6 +927,7 @@ const styles = {
     fontFamily: "Arial, sans-serif",
     fontSize: 14
   },
+
   primaryButton: {
     background: "#6546d7",
     color: "white",
@@ -720,6 +937,7 @@ const styles = {
     cursor: "pointer",
     marginTop: 8
   },
+
   secondaryButton: {
     background: "#eeeafd",
     color: "#5134b5",
@@ -729,14 +947,7 @@ const styles = {
     cursor: "pointer",
     margin: "8px 0"
   },
-  logoutButton: {
-    background: "#ffffff",
-    color: "#241b48",
-    border: "none",
-    padding: "10px 15px",
-    borderRadius: 7,
-    cursor: "pointer"
-  },
+
   deleteButton: {
     background: "#d93636",
     color: "white",
@@ -745,49 +956,59 @@ const styles = {
     borderRadius: 7,
     cursor: "pointer"
   },
+
   table: {
     width: "100%",
     borderCollapse: "collapse",
     marginTop: 15,
     textAlign: "left"
   },
+
   infoGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
     gap: 15
   },
+
   statusArea: {
     marginTop: 15
   },
+
   twoColumns: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
     gap: 20
   },
+
   commentList: {
     maxHeight: 400,
     overflowY: "auto"
   },
+
   comment: {
     padding: 15,
     borderRadius: 8,
     background: "#f5f3fc",
     marginBottom: 12
   },
+
   commentHeader: {
     display: "flex",
     justifyContent: "space-between",
     gap: 10
   },
+
   roleBadge: {
     fontSize: 11,
     background: "#e5ddff",
     padding: "4px 8px",
     borderRadius: 10
   },
+
   timeline: {
     marginTop: 20
   },
+
   timelineItem: {
     display: "flex",
     gap: 15,
@@ -796,6 +1017,7 @@ const styles = {
     paddingLeft: 18,
     position: "relative"
   },
+
   timelineDot: {
     width: 10,
     height: 10,
@@ -805,9 +1027,11 @@ const styles = {
     left: -6,
     top: 4
   },
+
   error: {
     color: "red"
   }
+
 };
 
 export default App;
