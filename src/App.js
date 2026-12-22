@@ -1,479 +1,699 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
-const API_BASE =
-    "https://quickdesk-951657247.development.catalystserverless.com/server/quickdesk-function";
-    
-// Reusable API request function
+const API_BASE = "/api";
+
+const INITIAL_FORM = {
+  title: "",
+  customer_name: "",
+  email: "",
+  category: "",
+  priority_status: "",
+  description: ""
+};
+
+// API REQUEST
 async function apiRequest(endpoint, options = {}) {
-    let response;
+  let response;
 
-    try {
-        response = await fetch(`${API_BASE}${endpoint}`, options);
-    } catch (error) {
-        throw new Error(
-            "Cannot connect to QuickDesk backend. Check CORS and function deployment."
-        );
-    }
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, options);
+  } catch (error) {
+    throw new Error("Unable to connect to QuickDesk backend.");
+  }
 
-    const text = await response.text();
+  const text = await response.text();
 
-    let result;
+  let result;
 
-    try {
-        result = JSON.parse(text);
-    } catch {
-        throw new Error(
-            `Backend returned an invalid response. HTTP ${response.status}. Check your Catalyst function URL and deployment.`
-        );
-    }
+  try {
+    result = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `Invalid backend response. HTTP ${response.status}`
+    );
+  }
 
-    if (!response.ok || !result.success) {
-        throw new Error(result.message || "API request failed");
-    }
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "API request failed.");
+  }
 
-    return result;
+  return result;
 }
 
 function App() {
-    const [tickets, setTickets] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
+  const [tickets, setTickets] = useState([]);
 
-    const [form, setForm] = useState({
-        title: "",
-        customer_name: "",
-        email: "",
-        category: "",
-        priority_status: "",
-        description: ""
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [form, setForm] = useState(INITIAL_FORM);
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+
+  const [notification, setNotification] = useState(null);
+
+  // NOTIFICATION
+  const showNotification = (message, type = "success") => {
+    setNotification({ message, type });
+
+    setTimeout(() => {
+      setNotification(null);
+    }, 3500);
+  };
+
+  // LOAD TICKETS
+  const loadTickets = async () => {
+    try {
+      setLoading(true);
+
+      const result = await apiRequest("/tickets");
+
+      setTickets(result.data || []);
+
+    } catch (error) {
+      console.error("Load Tickets:", error);
+      showNotification(error.message, "error");
+
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTickets();
+  }, []);
+
+  // FORM INPUT
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  // CREATE TICKET
+  const createTicket = async (event) => {
+    event.preventDefault();
+
+    try {
+      setSubmitting(true);
+
+      const result = await apiRequest("/tickets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(form)
+      });
+
+      setForm(INITIAL_FORM);
+
+      showNotification(
+        result.message || "Support ticket created successfully!"
+      );
+
+      await loadTickets();
+
+    } catch (error) {
+      console.error("Create Ticket:", error);
+      showNotification(error.message, "error");
+
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // UPDATE STATUS
+  const updateTicket = async (id, status) => {
+    try {
+      await apiRequest(`/tickets/${id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ status })
+      });
+
+      showNotification("Ticket status updated successfully!");
+
+      await loadTickets();
+
+    } catch (error) {
+      console.error("Update Ticket:", error);
+      showNotification(error.message, "error");
+    }
+  };
+
+  // DELETE TICKET
+  const deleteTicket = async (id) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this support ticket?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const result = await apiRequest(`/tickets/${id}`, {
+        method: "DELETE"
+      });
+
+      showNotification(
+        result.message || "Ticket deleted successfully!"
+      );
+
+      await loadTickets();
+
+    } catch (error) {
+      console.error("Delete Ticket:", error);
+      showNotification(error.message, "error");
+    }
+  };
+
+  // FILTER TICKETS
+  const filteredTickets = useMemo(() => {
+    return tickets.filter((ticket) => {
+      const searchText = search.toLowerCase();
+
+      const matchesSearch = [
+        ticket.TITLE,
+        ticket.CUSTOMER_NAME,
+        ticket.EMAIL,
+        ticket.DESCRIPTION,
+        ticket.CATEGORY,
+        ticket.ROWID
+      ].some((value) =>
+        String(value || "").toLowerCase().includes(searchText)
+      );
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        ticket.STATUS === statusFilter;
+
+      const matchesPriority =
+        priorityFilter === "All" ||
+        ticket.PRIORITY_STATUS === priorityFilter;
+
+      return matchesSearch && matchesStatus && matchesPriority;
     });
+  }, [tickets, search, statusFilter, priorityFilter]);
 
-    const [search, setSearch] = useState("");
-    const [filter, setFilter] = useState("All");
-    const [submitting, setSubmitting] = useState(false);
+  // DASHBOARD STATISTICS
+  const totalTickets = tickets.length;
 
-    // FETCH TICKETS
-    const loadTickets = async () => {
-        try {
-            setLoading(true);
-            setError("");
+  const openTickets = tickets.filter(
+    (ticket) => ticket.STATUS === "Open"
+  ).length;
 
-            const result = await apiRequest("/tickets");
+  const progressTickets = tickets.filter(
+    (ticket) => ticket.STATUS === "In Progress"
+  ).length;
 
-            setTickets(result.data || []);
+  const resolvedTickets = tickets.filter(
+    (ticket) => ticket.STATUS === "Resolved"
+  ).length;
 
-        } catch (err) {
-            console.error("Load Tickets Error:", err);
-            setError(err.message);
+  const highPriority = tickets.filter(
+    (ticket) => ticket.PRIORITY_STATUS === "High"
+  ).length;
 
-        } finally {
-            setLoading(false);
-        }
-    };
+  return (
+    <div className="app">
 
-    useEffect(() => {
-        loadTickets();
-    }, []);
+      {/* SIDEBAR */}
 
-    // INPUT HANDLING
-    const handleChange = (event) => {
-        const { name, value } = event.target;
+      <aside className="sidebar">
 
-        setForm(previous => ({
-            ...previous,
-            [name]: value
-        }));
-    };
+        <div className="brand">
+          <div className="brand-icon">Q</div>
+          <div>
+            <h2>QuickDesk</h2>
+            <span>Support Management</span>
+          </div>
+        </div>
 
-    // CREATE TICKET
-    const createTicket = async (event) => {
-        event.preventDefault();
+        <div className="sidebar-section">
+          <p className="sidebar-label">WORKSPACE</p>
 
-        try {
-            setSubmitting(true);
-            setError("");
+          <a href="#dashboard" className="nav-item active">
+            <span>▦</span>
+            Dashboard
+          </a>
 
-            const result = await apiRequest("/tickets", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(form)
-            });
+          <a href="#create-ticket" className="nav-item">
+            <span>＋</span>
+            Create Ticket
+          </a>
 
-            alert(result.message);
+          <a href="#tickets" className="nav-item">
+            <span>▤</span>
+            Support Tickets
+          </a>
+        </div>
 
-            setForm({
-                title: "",
-                customer_name: "",
-                email: "",
-                category: "",
-                priority_status: "",
-                description: ""
-            });
+        <div className="sidebar-bottom">
+          <div className="admin-profile">
+            <div className="avatar">A</div>
+            <div>
+              <strong>Administrator</strong>
+              <span>Admin Account</span>
+            </div>
+          </div>
+        </div>
 
-            await loadTickets();
+      </aside>
 
-        } catch (err) {
-            console.error("Create Ticket Error:", err);
-            alert(err.message);
+      {/* MAIN CONTENT */}
 
-        } finally {
-            setSubmitting(false);
-        }
-    };
+      <main className="main-content">
 
-    // UPDATE TICKET
-    const updateTicket = async (id, status) => {
-        try {
-            const result = await apiRequest(`/tickets/${id}`, {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ status })
-            });
+        {/* HEADER */}
 
-            alert(result.message);
+        <header className="topbar">
+          <div>
+            <h1>Dashboard</h1>
+            <p>Manage your customer support operations.</p>
+          </div>
 
-            await loadTickets();
+          <button
+            className="refresh-btn"
+            onClick={loadTickets}
+            disabled={loading}
+          >
+            ↻ Refresh
+          </button>
+        </header>
 
-        } catch (err) {
-            console.error("Update Ticket Error:", err);
-            alert(err.message);
-        }
-    };
+        <div className="content-wrapper">
 
-    // DELETE TICKET
-    const deleteTicket = async (id) => {
-        if (!window.confirm("Are you sure you want to delete this ticket?")) {
-            return;
-        }
+          {/* NOTIFICATION */}
 
-        try {
-            const result = await apiRequest(`/tickets/${id}`, {
-                method: "DELETE"
-            });
+          {notification && (
+            <div className={`notification ${notification.type}`}>
+              <span>
+                {notification.type === "success" ? "✓" : "!"}
+              </span>
+              {notification.message}
+            </div>
+          )}
 
-            alert(result.message);
+          {/* DASHBOARD */}
 
-            await loadTickets();
+          <section id="dashboard">
 
-        } catch (err) {
-            console.error("Delete Ticket Error:", err);
-            alert(err.message);
-        }
-    };
+            <div className="welcome-banner">
+              <div>
+                <span className="welcome-tag">
+                  QUICKDESK WORKSPACE
+                </span>
 
-    // SEARCH AND FILTER
-    const filteredTickets = tickets.filter(ticket => {
-        const searchText = search.toLowerCase();
+                <h2>Welcome back, Administrator!</h2>
 
-        const matchesSearch =
-            String(ticket.TITLE || "").toLowerCase().includes(searchText) ||
-            String(ticket.CUSTOMER_NAME || "").toLowerCase().includes(searchText) ||
-            String(ticket.EMAIL || "").toLowerCase().includes(searchText);
+                <p>
+                  Here's what's happening with your support tickets.
+                </p>
+              </div>
 
-        const matchesPriority =
-            filter === "All" ||
-            ticket.PRIORITY_STATUS === filter;
+              <a href="#create-ticket" className="banner-btn">
+                + Create New Ticket
+              </a>
+            </div>
 
-        return matchesSearch && matchesPriority;
-    });
+            {/* STATISTICS */}
 
-    // DASHBOARD STATISTICS
-    const totalTickets = tickets.length;
+            <div className="stats-grid">
 
-    const openTickets = tickets.filter(
-        ticket => ticket.STATUS === "Open"
-    ).length;
-
-    const progressTickets = tickets.filter(
-        ticket => ticket.STATUS === "In Progress"
-    ).length;
-
-    const resolvedTickets = tickets.filter(
-        ticket => ticket.STATUS === "Resolved"
-    ).length;
-
-    return (
-        <div className="app">
-
-            <header className="header">
-                <div>
-                    <h1>QuickDesk</h1>
-                    <p>Smart Support Ticket Management</p>
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Total Tickets</span>
+                  <div className="stat-icon purple">▤</div>
                 </div>
 
-                <span className="header-badge">
-                    Admin Dashboard
-                </span>
-            </header>
+                <h2>{totalTickets}</h2>
+                <p>All support requests</p>
+              </div>
 
-            <main className="container">
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Open Tickets</span>
+                  <div className="stat-icon orange">◷</div>
+                </div>
 
-                {/* DASHBOARD STATISTICS */}
+                <h2>{openTickets}</h2>
+                <p>Awaiting attention</p>
+              </div>
 
-                <section className="dashboard">
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>In Progress</span>
+                  <div className="stat-icon blue">↻</div>
+                </div>
 
-                    <div className="stat-card">
-                        <p>Total Tickets</p>
-                        <h2>{totalTickets}</h2>
-                    </div>
+                <h2>{progressTickets}</h2>
+                <p>Currently being handled</p>
+              </div>
 
-                    <div className="stat-card">
-                        <p>Open Tickets</p>
-                        <h2>{openTickets}</h2>
-                    </div>
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Resolved</span>
+                  <div className="stat-icon green">✓</div>
+                </div>
 
-                    <div className="stat-card">
-                        <p>In Progress</p>
-                        <h2>{progressTickets}</h2>
-                    </div>
+                <h2>{resolvedTickets}</h2>
+                <p>Successfully completed</p>
+              </div>
 
-                    <div className="stat-card">
-                        <p>Resolved</p>
-                        <h2>{resolvedTickets}</h2>
-                    </div>
+            </div>
 
-                </section>
+            <div className="overview-strip">
+              <div>
+                <span className="overview-dot red"></span>
+                High Priority Tickets
+              </div>
 
-                {/* CREATE TICKET */}
+              <strong>{highPriority}</strong>
+            </div>
 
-                <section className="panel">
+          </section>
 
-                    <h2>Create Support Ticket</h2>
+          {/* CREATE TICKET */}
 
-                    <form onSubmit={createTicket}>
+          <section id="create-ticket" className="content-panel">
 
-                        <div className="form-grid">
+            <div className="panel-heading">
+              <div>
+                <span className="panel-tag">NEW REQUEST</span>
+                <h2>Create Support Ticket</h2>
+                <p>Enter customer information and describe the issue.</p>
+              </div>
 
-                            <input
-                                name="title"
-                                placeholder="Ticket Title"
-                                value={form.title}
-                                onChange={handleChange}
-                                required
-                            />
+              <div className="heading-icon">＋</div>
+            </div>
 
-                            <input
-                                name="customer_name"
-                                placeholder="Customer Name"
-                                value={form.customer_name}
-                                onChange={handleChange}
-                                required
-                            />
+            <form onSubmit={createTicket}>
 
-                            <input
-                                type="email"
-                                name="email"
-                                placeholder="Email Address"
-                                value={form.email}
-                                onChange={handleChange}
-                                required
-                            />
+              <div className="form-grid">
 
-                            <select
-                                name="category"
-                                value={form.category}
-                                onChange={handleChange}
-                                required
-                            >
-                                <option value="">Select Category</option>
-                                <option value="Technical">Technical</option>
-                                <option value="Billing">Billing</option>
-                                <option value="Account">Account</option>
-                                <option value="General">General</option>
-                            </select>
+                <div className="form-group">
+                  <label>Ticket Title *</label>
 
-                            <select
-                                name="priority_status"
-                                value={form.priority_status}
-                                onChange={handleChange}
-                                required
-                            >
-                                <option value="">Select Priority</option>
-                                <option value="Low">Low</option>
-                                <option value="Medium">Medium</option>
-                                <option value="High">High</option>
-                            </select>
+                  <input
+                    name="title"
+                    placeholder="Example: Login problem"
+                    value={form.title}
+                    onChange={handleChange}
+                    maxLength={200}
+                    required
+                  />
+                </div>
 
-                        </div>
+                <div className="form-group">
+                  <label>Customer Name *</label>
 
-                        <textarea
-                            name="description"
-                            placeholder="Describe your problem..."
-                            value={form.description}
-                            onChange={handleChange}
-                            required
-                        />
+                  <input
+                    name="customer_name"
+                    placeholder="Enter customer name"
+                    value={form.customer_name}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
 
-                        <button
-                            type="submit"
-                            className="primary-btn"
-                            disabled={submitting}
-                        >
-                            {submitting ? "Creating..." : "Create Ticket"}
-                        </button>
+                <div className="form-group">
+                  <label>Email Address *</label>
 
-                    </form>
+                  <input
+                    type="email"
+                    name="email"
+                    placeholder="customer@example.com"
+                    value={form.email}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
 
-                </section>
+                <div className="form-group">
+                  <label>Category *</label>
 
-                {/* TICKET LIST */}
+                  <select
+                    name="category"
+                    value={form.category}
+                    onChange={handleChange}
+                    required
+                  >
+                    <option value="">Choose category</option>
+                    <option value="Technical">Technical</option>
+                    <option value="Billing">Billing</option>
+                    <option value="Account">Account</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
 
-                <section className="panel">
+                <div className="form-group">
+                  <label>Priority *</label>
 
-                    <div className="section-heading">
+                  <select
+                    name="priority_status"
+                    value={form.priority_status}
+                    onChange={handleChange}
+                    required
+                  >
+                    <option value="">Choose priority</option>
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                  </select>
+                </div>
 
-                        <h2>Support Tickets</h2>
+              </div>
 
-                        <button
-                            className="refresh-btn"
-                            onClick={loadTickets}
-                        >
-                            Refresh
-                        </button>
+              <div className="form-group description-group">
+                <label>Issue Description *</label>
 
-                    </div>
+                <textarea
+                  name="description"
+                  placeholder="Describe the customer's issue in detail..."
+                  value={form.description}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
 
-                    <div className="filters">
+              <div className="form-footer">
+                <p>* Required fields</p>
 
-                        <input
-                            placeholder="Search tickets..."
-                            value={search}
-                            onChange={event =>
-                                setSearch(event.target.value)
-                            }
-                        />
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? "Creating Ticket..."
+                    : "＋ Create Support Ticket"}
+                </button>
+              </div>
 
-                        <select
-                            value={filter}
-                            onChange={event =>
-                                setFilter(event.target.value)
-                            }
-                        >
-                            <option value="All">All Priorities</option>
-                            <option value="High">High</option>
-                            <option value="Medium">Medium</option>
-                            <option value="Low">Low</option>
-                        </select>
+            </form>
 
-                    </div>
+          </section>
 
-                    {loading && <p>Loading tickets...</p>}
+          {/* SUPPORT TICKETS */}
 
-                    {error && (
-                        <div className="error-message">
-                            {error}
-                            <button onClick={loadTickets}>
-                                Retry
-                            </button>
-                        </div>
-                    )}
+          <section id="tickets" className="content-panel">
 
-                    {!loading && !error &&
-                        filteredTickets.length === 0 && (
-                            <p className="empty-message">
-                                No tickets found.
-                            </p>
-                        )}
+            <div className="panel-heading">
+              <div>
+                <span className="panel-tag">TICKET MANAGEMENT</span>
+                <h2>Support Tickets</h2>
+                <p>View, search, filter and manage customer requests.</p>
+              </div>
 
-                    <div className="ticket-list">
+              <span className="ticket-count">
+                {filteredTickets.length} Tickets
+              </span>
+            </div>
 
-                        {filteredTickets.map(ticket => (
+            {/* FILTERS */}
 
-                            <article
-                                className="ticket-card"
-                                key={ticket.ROWID}
-                            >
+            <div className="filter-toolbar">
 
-                                <div className="ticket-top">
+              <div className="search-box">
+                <span>⌕</span>
 
-                                    <div>
-                                        <h3>{ticket.TITLE}</h3>
+                <input
+                  placeholder="Search tickets, customers, emails..."
+                  value={search}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
+                />
+              </div>
 
-                                        <p className="ticket-id">
-                                            Ticket #{ticket.ROWID}
-                                        </p>
-                                    </div>
+              <select
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value)
+                }
+              >
+                <option value="All">All Statuses</option>
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+              </select>
 
-                                    <span className={`priority ${String(ticket.PRIORITY_STATUS || "").toLowerCase()}`}>
-                                        {ticket.PRIORITY_STATUS}
-                                    </span>
+              <select
+                value={priorityFilter}
+                onChange={(event) =>
+                  setPriorityFilter(event.target.value)
+                }
+              >
+                <option value="All">All Priorities</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
 
-                                </div>
+            </div>
 
-                                <p>
-                                    <strong>Customer:</strong>{" "}
-                                    {ticket.CUSTOMER_NAME}
-                                </p>
+            {/* TICKET TABLE */}
 
-                                <p>
-                                    <strong>Email:</strong>{" "}
-                                    {ticket.EMAIL}
-                                </p>
+            {loading ? (
+              <div className="loading-state">
+                <div className="loader"></div>
+                <p>Loading support tickets...</p>
+              </div>
+            ) : filteredTickets.length === 0 ? (
 
-                                <p>
-                                    <strong>Category:</strong>{" "}
-                                    {ticket.CATEGORY}
-                                </p>
-
-                                <p>
-                                    <strong>Description:</strong>{" "}
-                                    {ticket.DESCRIPTION}
-                                </p>
-
-                                <div className="ticket-actions">
-
-                                    <select
-                                        value={ticket.STATUS}
-                                        onChange={event =>
-                                            updateTicket(
-                                                ticket.ROWID,
-                                                event.target.value
-                                            )
-                                        }
-                                    >
-                                        <option value="Open">Open</option>
-                                        <option value="In Progress">
-                                            In Progress
-                                        </option>
-                                        <option value="Resolved">
-                                            Resolved
-                                        </option>
-                                    </select>
-
-                                    <button
-                                        className="delete-btn"
-                                        onClick={() =>
-                                            deleteTicket(ticket.ROWID)
-                                        }
-                                    >
-                                        Delete
-                                    </button>
-
-                                </div>
-
-                            </article>
-
-                        ))}
-
-                    </div>
-
-                </section>
-
-            </main>
-
-            <footer>
+              <div className="empty-state">
+                <div>▤</div>
+                <h3>No tickets found</h3>
                 <p>
-                    QuickDesk © 2026 | Powered by Zoho Catalyst
+                  There are no tickets matching your search or filters.
                 </p>
-            </footer>
+              </div>
+
+            ) : (
+
+              <div className="table-wrapper">
+
+                <table>
+
+                  <thead>
+                    <tr>
+                      <th>TICKET</th>
+                      <th>CUSTOMER</th>
+                      <th>CATEGORY</th>
+                      <th>PRIORITY</th>
+                      <th>STATUS</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+
+                    {filteredTickets.map((ticket) => (
+
+                      <tr key={ticket.ROWID}>
+
+                        <td>
+                          <div className="ticket-title">
+                            <strong>{ticket.TITLE}</strong>
+                            <span>#{ticket.ROWID}</span>
+                          </div>
+                        </td>
+
+                        <td>
+                          <div className="customer-info">
+                            <strong>{ticket.CUSTOMER_NAME}</strong>
+                            <span>{ticket.EMAIL}</span>
+                          </div>
+                        </td>
+
+                        <td>
+                          <span className="category-badge">
+                            {ticket.CATEGORY}
+                          </span>
+                        </td>
+
+                        <td>
+                          <span
+                            className={`priority-badge ${
+                              String(ticket.PRIORITY_STATUS || "").toLowerCase()
+                            }`}
+                          >
+                            {ticket.PRIORITY_STATUS}
+                          </span>
+                        </td>
+
+                        <td>
+                          <select
+                            className={`status-select ${
+                              String(ticket.STATUS || "")
+                                .toLowerCase()
+                                .replace(" ", "-")
+                            }`}
+                            value={ticket.STATUS}
+                            onChange={(event) =>
+                              updateTicket(
+                                ticket.ROWID,
+                                event.target.value
+                              )
+                            }
+                          >
+                            <option value="Open">Open</option>
+                            <option value="In Progress">
+                              In Progress
+                            </option>
+                            <option value="Resolved">Resolved</option>
+                          </select>
+                        </td>
+
+                        <td>
+                          <button
+                            className="delete-btn"
+                            onClick={() =>
+                              deleteTicket(ticket.ROWID)
+                            }
+                            title="Delete ticket"
+                          >
+                            Delete
+                          </button>
+                        </td>
+
+                      </tr>
+
+                    ))}
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+            )}
+
+          </section>
 
         </div>
-    );
+
+        {/* FOOTER */}
+
+        <footer className="footer">
+          <p>
+            © 2026 QuickDesk. All rights reserved.
+          </p>
+
+          <span>Powered by Zoho Catalyst</span>
+        </footer>
+
+      </main>
+
+    </div>
+  );
 }
 
 export default App;
