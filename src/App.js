@@ -17,64 +17,64 @@ const INITIAL_FORM = {
 };
 
 // ==========================================
-// API REQUEST WITH CATALYST AUTHENTICATION
+// API REQUEST
 // ==========================================
 
 async function apiRequest(endpoint, options = {}) {
+
   if (!window.catalyst?.auth) {
-    throw new Error("Catalyst Authentication SDK is not loaded.");
+    throw new Error("Catalyst authentication SDK is not loaded.");
   }
 
-  let tokenResponse;
-
-  try {
-    tokenResponse =
-      await window.catalyst.auth.generateAuthToken();
-  } catch (error) {
-    console.error("Token generation error:", error);
-    throw new Error("Unable to generate authentication token. Please sign in again.");
-  }
+  const tokenResponse =
+    await window.catalyst.auth.generateAuthToken();
 
   const token = tokenResponse?.access_token;
 
   if (!token) {
-    throw new Error("Authentication token is missing. Please sign in again.");
+    throw new Error("Authentication token is missing.");
   }
 
-  let response;
+  const response = await fetch(`${API_BASE}${endpoint}`, {
 
-  try {
-    response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
-      headers: {
-        ...options.headers,
-        Authorization: token,
-        "Content-Type": "application/json"
-      }
-    });
-  } catch (error) {
-    throw new Error("Unable to connect to QuickDesk backend.");
-  }
+    ...options,
+
+    headers: {
+
+      ...options.headers,
+
+      Authorization: token,
+
+      "Content-Type": "application/json"
+
+    }
+
+  });
 
   const text = await response.text();
 
   let result;
 
   try {
-    result = JSON.parse(text);
-  } catch {
-    throw new Error(`Invalid backend response. HTTP ${response.status}`);
-  }
 
-  if (response.status === 401) {
-    throw new Error("Your session has expired. Please sign in again.");
+    result = JSON.parse(text);
+
+  } catch {
+
+    throw new Error(`Invalid backend response: ${response.status}`);
+
   }
 
   if (!response.ok || !result.success) {
-    throw new Error(result.message || "API request failed.");
+
+    throw new Error(
+      result.message || "API request failed."
+    );
+
   }
 
   return result;
+
 }
 
 // ==========================================
@@ -82,12 +82,11 @@ async function apiRequest(endpoint, options = {}) {
 // ==========================================
 
 function LoginScreen({ message }) {
-  const handleLogin = () => {
-    window.location.href = LOGIN_URL;
-  };
 
   return (
+
     <div className="login-page">
+
       <div className="login-card">
 
         <div className="login-logo">Q</div>
@@ -102,19 +101,21 @@ function LoginScreen({ message }) {
 
         <h2>Welcome Back!</h2>
 
-        <p>
-          Sign in to access your QuickDesk workspace.
-        </p>
+        <p>Sign in to access your workspace.</p>
 
         {message && (
+
           <div className="notification error">
             {message}
           </div>
+
         )}
 
         <button
           className="primary-btn login-btn"
-          onClick={handleLogin}
+          onClick={() => {
+            window.location.href = LOGIN_URL;
+          }}
         >
           Sign In with QuickDesk
         </button>
@@ -124,12 +125,15 @@ function LoginScreen({ message }) {
         </span>
 
       </div>
+
     </div>
+
   );
+
 }
 
 // ==========================================
-// MAIN APPLICATION
+// MAIN APP
 // ==========================================
 
 function App() {
@@ -137,71 +141,72 @@ function App() {
   const [user, setUser] = useState(null);
 
   const [authLoading, setAuthLoading] = useState(true);
+
   const [authMessage, setAuthMessage] = useState("");
 
   const [tickets, setTickets] = useState([]);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState(INITIAL_FORM);
 
   const [search, setSearch] = useState("");
+
   const [statusFilter, setStatusFilter] = useState("All");
+
   const [priorityFilter, setPriorityFilter] = useState("All");
 
   const [notification, setNotification] = useState(null);
 
   // ========================================
-  // AUTHENTICATION CHECK
+  // USER AUTHENTICATION
   // ========================================
 
   useEffect(() => {
 
     let active = true;
 
-    const checkAuthentication = async () => {
+    async function checkAuthentication() {
 
       try {
 
         if (!window.catalyst?.auth) {
-          throw new Error(
-            "Catalyst SDK is not loaded. Check your index.html scripts."
-          );
+          throw new Error("Catalyst SDK is not initialized.");
         }
 
-        let authResult = null;
-
-        try {
-          authResult =
-            await window.catalyst.auth.isUserAuthenticated();
-        } catch (error) {
-          console.log("User is not logged in:", error);
-        }
+        const authResult =
+          await window.catalyst.auth.isUserAuthenticated();
 
         if (!authResult?.content) {
-          if (active) {
-            setUser(null);
-          }
+
+          if (active) setUser(null);
 
           return;
+
         }
 
-        // Verify the authenticated user on the backend.
         const result = await apiRequest("/auth/me");
 
         if (active) {
+
           setUser(result.data);
+
           setAuthMessage("");
+
         }
 
       } catch (error) {
 
-        console.error("Authentication check:", error);
+        console.error("AUTHENTICATION ERROR:", error);
 
         if (active) {
+
           setUser(null);
+
           setAuthMessage(error.message);
+
         }
 
       } finally {
@@ -209,8 +214,10 @@ function App() {
         if (active) {
           setAuthLoading(false);
         }
+
       }
-    };
+
+    }
 
     checkAuthentication();
 
@@ -221,7 +228,18 @@ function App() {
   }, []);
 
   // ========================================
-  // NOTIFICATION
+  // USER ROLE
+  // ========================================
+
+  const isAdmin = Boolean(user?.is_admin);
+
+  const fullName = user
+    ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
+        || user.email
+    : "";
+
+  // ========================================
+  // NOTIFICATIONS
   // ========================================
 
   const showNotification = (message, type = "success") => {
@@ -250,7 +268,7 @@ function App() {
 
     } catch (error) {
 
-      console.error("Load Tickets:", error);
+      console.error("LOAD TICKETS ERROR:", error);
 
       showNotification(error.message, "error");
 
@@ -259,6 +277,7 @@ function App() {
       setLoading(false);
 
     }
+
   };
 
   useEffect(() => {
@@ -283,14 +302,15 @@ function App() {
 
     } catch (error) {
 
-      console.error("Logout error:", error);
+      console.error("LOGOUT ERROR:", error);
 
       showNotification(
-        "Unable to sign out. Please try again.",
+        "Unable to sign out.",
         "error"
       );
 
     }
+
   };
 
   // ========================================
@@ -301,7 +321,7 @@ function App() {
 
     const { name, value } = event.target;
 
-    setForm((previous) => ({
+    setForm(previous => ({
       ...previous,
       [name]: value
     }));
@@ -321,21 +341,20 @@ function App() {
       setSubmitting(true);
 
       const result = await apiRequest("/tickets", {
+
         method: "POST",
+
         body: JSON.stringify(form)
+
       });
 
       setForm(INITIAL_FORM);
 
-      showNotification(
-        result.message || "Support ticket created successfully!"
-      );
+      showNotification(result.message);
 
       await loadTickets();
 
     } catch (error) {
-
-      console.error("Create Ticket:", error);
 
       showNotification(error.message, "error");
 
@@ -344,42 +363,58 @@ function App() {
       setSubmitting(false);
 
     }
+
   };
 
   // ========================================
-  // UPDATE TICKET
+  // UPDATE TICKET - ADMIN
   // ========================================
 
   const updateTicket = async (id, status) => {
 
+    if (!isAdmin) {
+
+      showNotification(
+        "Only administrators can update ticket status.",
+        "error"
+      );
+
+      return;
+
+    }
+
     try {
 
       await apiRequest(`/tickets/${id}`, {
+
         method: "PUT",
+
         body: JSON.stringify({ status })
+
       });
 
-      showNotification("Ticket status updated successfully!");
+      showNotification("Ticket status updated successfully.");
 
       await loadTickets();
 
     } catch (error) {
 
-      console.error("Update Ticket:", error);
-
       showNotification(error.message, "error");
 
     }
+
   };
 
   // ========================================
-  // DELETE TICKET
+  // DELETE TICKET - ADMIN
   // ========================================
 
   const deleteTicket = async (id) => {
 
+    if (!isAdmin) return;
+
     const confirmed = window.confirm(
-      "Are you sure you want to delete this support ticket?"
+      "Are you sure you want to delete this ticket?"
     );
 
     if (!confirmed) return;
@@ -387,22 +422,21 @@ function App() {
     try {
 
       const result = await apiRequest(`/tickets/${id}`, {
+
         method: "DELETE"
+
       });
 
-      showNotification(
-        result.message || "Ticket deleted successfully!"
-      );
+      showNotification(result.message);
 
       await loadTickets();
 
     } catch (error) {
 
-      console.error("Delete Ticket:", error);
-
       showNotification(error.message, "error");
 
     }
+
   };
 
   // ========================================
@@ -411,18 +445,25 @@ function App() {
 
   const filteredTickets = useMemo(() => {
 
-    return tickets.filter((ticket) => {
+    return tickets.filter(ticket => {
 
       const searchText = search.toLowerCase();
 
       const matchesSearch = [
+
         ticket.TITLE,
+
         ticket.CUSTOMER_NAME,
+
         ticket.EMAIL,
+
         ticket.DESCRIPTION,
+
         ticket.CATEGORY,
+
         ticket.ROWID
-      ].some((value) =>
+
+      ].some(value =>
         String(value || "").toLowerCase().includes(searchText)
       );
 
@@ -434,71 +475,65 @@ function App() {
         priorityFilter === "All" ||
         ticket.PRIORITY_STATUS === priorityFilter;
 
-      return matchesSearch && matchesStatus && matchesPriority;
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesPriority
+      );
 
     });
 
   }, [tickets, search, statusFilter, priorityFilter]);
 
   // ========================================
-  // DASHBOARD STATISTICS
+  // STATISTICS
   // ========================================
 
   const totalTickets = tickets.length;
 
   const openTickets = tickets.filter(
-    (ticket) => ticket.STATUS === "Open"
+    ticket => ticket.STATUS === "Open"
   ).length;
 
   const progressTickets = tickets.filter(
-    (ticket) => ticket.STATUS === "In Progress"
+    ticket => ticket.STATUS === "In Progress"
   ).length;
 
   const resolvedTickets = tickets.filter(
-    (ticket) => ticket.STATUS === "Resolved"
+    ticket => ticket.STATUS === "Resolved"
   ).length;
 
   const highPriority = tickets.filter(
-    (ticket) => ticket.PRIORITY_STATUS === "High"
+    ticket => ticket.PRIORITY_STATUS === "High"
   ).length;
 
   // ========================================
-  // AUTHENTICATION LOADING
+  // AUTH LOADING
   // ========================================
 
   if (authLoading) {
 
     return (
+
       <div className="loading-state">
+
         <div className="loader"></div>
+
         <p>Verifying your QuickDesk account...</p>
+
       </div>
+
     );
 
   }
 
   // ========================================
-  // PROTECTED DASHBOARD
+  // LOGIN
   // ========================================
 
   if (!user) {
-
     return <LoginScreen message={authMessage} />;
-
   }
-
-  // ========================================
-  // USER INFORMATION
-  // ========================================
-
-  const fullName =
-    `${user.first_name || ""} ${user.last_name || ""}`.trim() ||
-    user.email ||
-    "QuickDesk User";
-
-  const userRole = user.role || "App User";
-
-  const isAdmin = Boolean(user.is_admin);
 
   // ========================================
   // DASHBOARD
@@ -539,7 +574,7 @@ function App() {
 
           <a href="#tickets" className="nav-item">
             <span>▤</span>
-            Support Tickets
+            {isAdmin ? "All Tickets" : "My Tickets"}
           </a>
 
         </div>
@@ -553,8 +588,11 @@ function App() {
             </div>
 
             <div className="profile-details">
+
               <strong>{fullName}</strong>
-              <span>{userRole}</span>
+
+              <span>{user.role}</span>
+
             </div>
 
           </div>
@@ -574,13 +612,18 @@ function App() {
 
       <main className="main-content">
 
-        {/* HEADER */}
-
         <header className="topbar">
 
           <div>
-            <h1>Dashboard</h1>
-            <p>Manage your customer support operations.</p>
+
+            <h1>{isAdmin ? "Admin Dashboard" : "Customer Dashboard"}</h1>
+
+            <p>
+              {isAdmin
+                ? "Manage all customer support operations."
+                : "Track and manage your support requests."}
+            </p>
+
           </div>
 
           <div className="topbar-actions">
@@ -609,10 +652,6 @@ function App() {
 
             <div className={`notification ${notification.type}`}>
 
-              <span>
-                {notification.type === "success" ? "✓" : "!"}
-              </span>
-
               {notification.message}
 
             </div>
@@ -628,13 +667,15 @@ function App() {
               <div>
 
                 <span className="welcome-tag">
-                  QUICKDESK WORKSPACE
+                  {isAdmin ? "ADMIN WORKSPACE" : "CUSTOMER WORKSPACE"}
                 </span>
 
                 <h2>Welcome back, {fullName}!</h2>
 
                 <p>
-                  Here's what's happening with your support tickets.
+                  {isAdmin
+                    ? "Here is an overview of all support tickets."
+                    : "Here is an overview of your support tickets."}
                 </p>
 
               </div>
@@ -657,7 +698,8 @@ function App() {
                 </div>
 
                 <h2>{totalTickets}</h2>
-                <p>All support requests</p>
+
+                <p>{isAdmin ? "All support requests" : "Your support requests"}</p>
 
               </div>
 
@@ -669,6 +711,7 @@ function App() {
                 </div>
 
                 <h2>{openTickets}</h2>
+
                 <p>Awaiting attention</p>
 
               </div>
@@ -681,6 +724,7 @@ function App() {
                 </div>
 
                 <h2>{progressTickets}</h2>
+
                 <p>Currently being handled</p>
 
               </div>
@@ -693,22 +737,27 @@ function App() {
                 </div>
 
                 <h2>{resolvedTickets}</h2>
+
                 <p>Successfully completed</p>
 
               </div>
 
             </div>
 
-            <div className="overview-strip">
+            {isAdmin && (
 
-              <div>
-                <span className="overview-dot red"></span>
-                High Priority Tickets
+              <div className="overview-strip">
+
+                <div>
+                  <span className="overview-dot red"></span>
+                  High Priority Tickets
+                </div>
+
+                <strong>{highPriority}</strong>
+
               </div>
 
-              <strong>{highPriority}</strong>
-
-            </div>
+            )}
 
           </section>
 
@@ -721,7 +770,7 @@ function App() {
               <div>
                 <span className="panel-tag">NEW REQUEST</span>
                 <h2>Create Support Ticket</h2>
-                <p>Enter customer information and describe the issue.</p>
+                <p>Describe the issue you need assistance with.</p>
               </div>
 
               <div className="heading-icon">＋</div>
@@ -741,7 +790,6 @@ function App() {
                     placeholder="Example: Login problem"
                     value={form.title}
                     onChange={handleChange}
-                    maxLength={200}
                     required
                   />
 
@@ -753,7 +801,7 @@ function App() {
 
                   <input
                     name="customer_name"
-                    placeholder="Enter customer name"
+                    placeholder="Customer name"
                     value={form.customer_name}
                     onChange={handleChange}
                     required
@@ -825,7 +873,7 @@ function App() {
 
                 <textarea
                   name="description"
-                  placeholder="Describe the customer's issue in detail..."
+                  placeholder="Describe the issue in detail..."
                   value={form.description}
                   onChange={handleChange}
                   required
@@ -842,9 +890,11 @@ function App() {
                   className="primary-btn"
                   disabled={submitting}
                 >
+
                   {submitting
                     ? "Creating Ticket..."
                     : "＋ Create Support Ticket"}
+
                 </button>
 
               </div>
@@ -853,16 +903,26 @@ function App() {
 
           </section>
 
-          {/* SUPPORT TICKETS */}
+          {/* TICKETS */}
 
           <section id="tickets" className="content-panel">
 
             <div className="panel-heading">
 
               <div>
+
                 <span className="panel-tag">TICKET MANAGEMENT</span>
-                <h2>Support Tickets</h2>
-                <p>View, search, filter and manage customer requests.</p>
+
+                <h2>
+                  {isAdmin ? "All Support Tickets" : "My Support Tickets"}
+                </h2>
+
+                <p>
+                  {isAdmin
+                    ? "Manage customer support requests."
+                    : "Track your submitted support requests."}
+                </p>
+
               </div>
 
               <span className="ticket-count">
@@ -880,20 +940,16 @@ function App() {
                 <span>⌕</span>
 
                 <input
-                  placeholder="Search tickets, customers, emails..."
+                  placeholder="Search tickets..."
                   value={search}
-                  onChange={(event) =>
-                    setSearch(event.target.value)
-                  }
+                  onChange={event => setSearch(event.target.value)}
                 />
 
               </div>
 
               <select
                 value={statusFilter}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value)
-                }
+                onChange={event => setStatusFilter(event.target.value)}
               >
 
                 <option value="All">All Statuses</option>
@@ -905,9 +961,7 @@ function App() {
 
               <select
                 value={priorityFilter}
-                onChange={(event) =>
-                  setPriorityFilter(event.target.value)
-                }
+                onChange={event => setPriorityFilter(event.target.value)}
               >
 
                 <option value="All">All Priorities</option>
@@ -924,18 +978,23 @@ function App() {
             {loading ? (
 
               <div className="loading-state">
+
                 <div className="loader"></div>
-                <p>Loading support tickets...</p>
+
+                <p>Loading tickets...</p>
+
               </div>
 
             ) : filteredTickets.length === 0 ? (
 
               <div className="empty-state">
+
                 <div>▤</div>
+
                 <h3>No tickets found</h3>
-                <p>
-                  There are no tickets matching your search or filters.
-                </p>
+
+                <p>No tickets match your search or filters.</p>
+
               </div>
 
             ) : (
@@ -947,27 +1006,37 @@ function App() {
                   <thead>
 
                     <tr>
+
                       <th>TICKET</th>
+
                       <th>CUSTOMER</th>
+
                       <th>CATEGORY</th>
+
                       <th>PRIORITY</th>
+
                       <th>STATUS</th>
-                      <th>ACTIONS</th>
+
+                      {isAdmin && <th>ACTIONS</th>}
+
                     </tr>
 
                   </thead>
 
                   <tbody>
 
-                    {filteredTickets.map((ticket) => (
+                    {filteredTickets.map(ticket => (
 
                       <tr key={ticket.ROWID}>
 
                         <td>
 
                           <div className="ticket-title">
+
                             <strong>{ticket.TITLE}</strong>
+
                             <span>#{ticket.ROWID}</span>
+
                           </div>
 
                         </td>
@@ -975,8 +1044,11 @@ function App() {
                         <td>
 
                           <div className="customer-info">
+
                             <strong>{ticket.CUSTOMER_NAME}</strong>
+
                             <span>{ticket.EMAIL}</span>
+
                           </div>
 
                         </td>
@@ -1003,56 +1075,63 @@ function App() {
 
                         <td>
 
-                          <select
-                            className={`status-select ${
-                              String(ticket.STATUS || "")
-                                .toLowerCase()
-                                .replace(" ", "-")
-                            }`}
-                            value={ticket.STATUS}
-                            onChange={(event) =>
-                              updateTicket(
-                                ticket.ROWID,
-                                event.target.value
-                              )
-                            }
-                          >
-
-                            <option value="Open">Open</option>
-
-                            <option value="In Progress">
-                              In Progress
-                            </option>
-
-                            <option value="Resolved">Resolved</option>
-
-                          </select>
-
-                        </td>
-
-                        <td>
-
                           {isAdmin ? (
 
-                            <button
-                              className="delete-btn"
-                              onClick={() =>
-                                deleteTicket(ticket.ROWID)
+                            <select
+                              className={`status-select ${
+                                String(ticket.STATUS || "")
+                                  .toLowerCase()
+                                  .replace(" ", "-")
+                              }`}
+                              value={ticket.STATUS}
+                              onChange={event =>
+                                updateTicket(
+                                  ticket.ROWID,
+                                  event.target.value
+                                )
                               }
-                              title="Delete ticket"
                             >
-                              Delete
-                            </button>
+
+                              <option value="Open">Open</option>
+
+                              <option value="In Progress">
+                                In Progress
+                              </option>
+
+                              <option value="Resolved">Resolved</option>
+
+                            </select>
 
                           ) : (
 
-                            <span className="restricted-label">
-                              Admin only
+                            <span
+                              className={`status-select ${
+                                String(ticket.STATUS || "")
+                                  .toLowerCase()
+                                  .replace(" ", "-")
+                              }`}
+                            >
+                              {ticket.STATUS}
                             </span>
 
                           )}
 
                         </td>
+
+                        {isAdmin && (
+
+                          <td>
+
+                            <button
+                              className="delete-btn"
+                              onClick={() => deleteTicket(ticket.ROWID)}
+                            >
+                              Delete
+                            </button>
+
+                          </td>
+
+                        )}
 
                       </tr>
 
@@ -1070,13 +1149,9 @@ function App() {
 
         </div>
 
-        {/* FOOTER */}
-
         <footer className="footer">
 
-          <p>
-            © 2026 QuickDesk. All rights reserved.
-          </p>
+          <p>© 2026 QuickDesk. All rights reserved.</p>
 
           <span>Powered by Zoho Catalyst</span>
 
