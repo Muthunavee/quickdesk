@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import "./App.css";
 
 const API_BASE =
   "https://quickdesk-951657247.development.catalystserverless.com/server/quickdesk-function";
@@ -6,250 +7,419 @@ const API_BASE =
 const LOGIN_URL =
   "https://quickdesk-951657247.development.catalystserverless.com/__catalyst/auth/login";
 
+const INITIAL_FORM = {
+  title: "",
+  customer_name: "",
+  email: "",
+  category: "",
+  priority_status: "",
+  description: ""
+};
+
+// ==========================================
+// API REQUEST
+// ==========================================
+
 async function apiRequest(endpoint, options = {}) {
+
+  if (!window.catalyst?.auth) {
+    throw new Error("Catalyst authentication SDK is not loaded.");
+  }
+
   const tokenResponse =
     await window.catalyst.auth.generateAuthToken();
 
   const token = tokenResponse?.access_token;
 
   if (!token) {
-    throw new Error("Unable to generate authentication token");
+    throw new Error("Authentication token is missing.");
   }
 
   const response = await fetch(`${API_BASE}${endpoint}`, {
+
     ...options,
+
     headers: {
-      ...(options.headers || {}),
+
+      ...options.headers,
+
       Authorization: token,
+
       "Content-Type": "application/json"
+
     }
+
   });
 
-  const result = await response.json();
+  const text = await response.text();
 
-  if (!response.ok || result.success === false) {
-    throw new Error(result.message || "API request failed");
+  let result;
+
+  try {
+
+    result = JSON.parse(text);
+
+  } catch {
+
+    throw new Error(`Invalid backend response: ${response.status}`);
+
   }
 
-  return result.data;
+  if (!response.ok || !result.success) {
+
+    throw new Error(
+      result.message || "API request failed."
+    );
+
+  }
+
+  return result;
+
 }
 
+// ==========================================
+// LOGIN SCREEN
+// ==========================================
+
+function LoginScreen({ message }) {
+
+  return (
+
+    <div className="login-page">
+
+      <div className="login-card">
+
+        <div className="login-logo">Q</div>
+
+        <h1>QuickDesk</h1>
+
+        <p className="login-subtitle">
+          Smart Support Ticket Management System
+        </p>
+
+        <div className="login-divider"></div>
+
+        <h2>Welcome Back!</h2>
+
+        <p>Sign in to access your workspace.</p>
+
+        {message && (
+
+          <div className="notification error">
+            {message}
+          </div>
+
+        )}
+
+        <button
+          className="primary-btn login-btn"
+          onClick={() => {
+            window.location.href = LOGIN_URL;
+          }}
+        >
+          Sign In with QuickDesk
+        </button>
+
+        <span className="login-footer">
+          Secure authentication powered by Zoho Catalyst
+        </span>
+
+      </div>
+
+    </div>
+
+  );
+
+}
+
+// ==========================================
+// MAIN APP
+// ==========================================
+
 function App() {
+
   const [user, setUser] = useState(null);
+
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const [authMessage, setAuthMessage] = useState("");
+
   const [tickets, setTickets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  const [selectedTicket, setSelectedTicket] = useState(null);
-  const [comments, setComments] = useState([]);
-  const [activities, setActivities] = useState([]);
+  const [loading, setLoading] = useState(false);
 
-  const [commentText, setCommentText] = useState("");
-  const [sending, setSending] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    customer_name: "",
-    email: "",
-    category: "Technical",
-    priority_status: "Medium"
-  });
+  const [form, setForm] = useState(INITIAL_FORM);
 
   const [search, setSearch] = useState("");
 
-  const isAdmin = Boolean(user?.is_admin);
+  const [statusFilter, setStatusFilter] = useState("All");
 
-  // AUTHENTICATION
+  const [priorityFilter, setPriorityFilter] = useState("All");
+
+  const [notification, setNotification] = useState(null);
+
+  // ========================================
+  // USER AUTHENTICATION
+  // ========================================
+
   useEffect(() => {
-    checkAuthentication();
-  }, []);
 
-  async function checkAuthentication() {
-    try {
-      if (!window.catalyst?.auth) {
-        throw new Error("Catalyst SDK is not initialized");
-      }
+    let active = true;
 
-      let authResult = null;
+    async function checkAuthentication() {
 
       try {
-        authResult =
-          await window.catalyst.auth.isUserAuthenticated();
-      } catch (error) {
-        // Not logged in yet: show the login screen without an error
-        console.log("User is not logged in:", error);
-      }
 
-      if (!authResult) {
-        return;
-      }
-
-      const currentUser = await apiRequest("/auth/me");
-
-      setUser(currentUser);
-
-      await loadTickets();
-    } catch (err) {
-      console.error("Authentication error:", err);
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // LOGOUT
-  function logout() {
-    const confirmed = window.confirm(
-      "Are you sure you want to logout?"
-    );
-
-    if (!confirmed) return;
-
-    try {
-      // Clear application-specific stored tokens, if present.
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("refresh_token");
-
-      // Clear the current user from the React application.
-      setUser(null);
-      setTickets([]);
-      setSelectedTicket(null);
-
-      // Sign out through Catalyst and return to this website.
-      window.catalyst.auth.signOut(window.location.origin);
-
-    } catch (err) {
-      console.error("Logout error:", err);
-
-      // Fallback navigation.
-      window.location.replace(window.location.origin);
-    }
-  }
-
-  // LOAD TICKETS
-  async function loadTickets() {
-    try {
-      const data = await apiRequest("/tickets");
-      setTickets(data || []);
-    } catch (err) {
-      console.error("Load tickets error:", err);
-      setError(err.message);
-    }
-  }
-
-  // CREATE TICKET
-  async function createTicket(event) {
-    event.preventDefault();
-
-    try {
-      await apiRequest("/tickets", {
-        method: "POST",
-        body: JSON.stringify(form)
-      });
-
-      setForm({
-        title: "",
-        description: "",
-        customer_name: "",
-        email: "",
-        category: "Technical",
-        priority_status: "Medium"
-      });
-
-      await loadTickets();
-
-      alert("Ticket created successfully!");
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  // OPEN TICKET DETAILS
-  async function openTicket(ticket) {
-    try {
-      setSelectedTicket(ticket);
-
-      const [commentData, activityData] = await Promise.all([
-        apiRequest(`/tickets/${ticket.ROWID}/comments`),
-        apiRequest(`/tickets/${ticket.ROWID}/activity`)
-      ]);
-
-      setComments(commentData || []);
-      setActivities(activityData || []);
-
-    } catch (err) {
-      alert(err.message);
-      setSelectedTicket(null);
-    }
-  }
-
-  // REFRESH CONVERSATION
-  async function refreshTicketConversation() {
-    if (!selectedTicket) return;
-
-    const [commentData, activityData] = await Promise.all([
-      apiRequest(`/tickets/${selectedTicket.ROWID}/comments`),
-      apiRequest(`/tickets/${selectedTicket.ROWID}/activity`)
-    ]);
-
-    setComments(commentData || []);
-    setActivities(activityData || []);
-  }
-
-  // SEND COMMENT
-  async function sendComment(event) {
-    event.preventDefault();
-
-    if (!commentText.trim() || !selectedTicket) return;
-
-    try {
-      setSending(true);
-
-      await apiRequest(
-        `/tickets/${selectedTicket.ROWID}/comments`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            message: commentText
-          })
+        if (!window.catalyst?.auth) {
+          throw new Error("Catalyst SDK is not initialized.");
         }
+
+        let authResult = null;
+
+        try {
+          authResult =
+            await window.catalyst.auth.isUserAuthenticated();
+        } catch (error) {
+          // Not logged in yet: show the login screen without an error
+          console.log("User is not logged in:", error);
+        }
+
+        if (!authResult?.content) {
+
+          if (active) setUser(null);
+
+          return;
+
+        }
+
+        const result = await apiRequest("/auth/me");
+
+        if (active) {
+
+          setUser(result.data);
+
+          setAuthMessage("");
+
+        }
+
+      } catch (error) {
+
+        console.error("AUTHENTICATION ERROR:", error);
+
+        if (active) {
+
+          setUser(null);
+
+          setAuthMessage(error.message);
+
+        }
+
+      } finally {
+
+        if (active) {
+          setAuthLoading(false);
+        }
+
+      }
+
+    }
+
+    checkAuthentication();
+
+    return () => {
+      active = false;
+    };
+
+  }, []);
+
+  // ========================================
+  // USER ROLE
+  // ========================================
+
+  const isAdmin = Boolean(user?.is_admin);
+
+  const fullName = user
+    ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
+        || user.email
+    : "";
+
+  // ========================================
+  // NOTIFICATIONS
+  // ========================================
+
+  const showNotification = (message, type = "success") => {
+
+    setNotification({ message, type });
+
+    setTimeout(() => {
+      setNotification(null);
+    }, 3500);
+
+  };
+
+  // ========================================
+  // LOAD TICKETS
+  // ========================================
+
+  const loadTickets = async () => {
+
+    try {
+
+      setLoading(true);
+
+      const result = await apiRequest("/tickets");
+
+      setTickets(result.data || []);
+
+    } catch (error) {
+
+      console.error("LOAD TICKETS ERROR:", error);
+
+      showNotification(error.message, "error");
+
+    } finally {
+
+      setLoading(false);
+
+    }
+
+  };
+
+  useEffect(() => {
+
+    if (user) {
+      loadTickets();
+    }
+
+  }, [user]);
+
+  // ========================================
+  // LOGOUT
+  // ========================================
+
+  const handleLogout = async () => {
+
+    try {
+
+      await window.catalyst.auth.signOut(
+        window.location.origin
       );
 
-      setCommentText("");
+    } catch (error) {
 
-      await refreshTicketConversation();
+      console.error("LOGOUT ERROR:", error);
 
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSending(false);
+      showNotification(
+        "Unable to sign out.",
+        "error"
+      );
+
     }
-  }
 
-  // UPDATE TICKET STATUS
-  async function updateStatus(ticketId, status) {
+  };
+
+  // ========================================
+  // FORM INPUT
+  // ========================================
+
+  const handleChange = (event) => {
+
+    const { name, value } = event.target;
+
+    setForm(previous => ({
+      ...previous,
+      [name]: value
+    }));
+
+  };
+
+  // ========================================
+  // CREATE TICKET
+  // ========================================
+
+  const createTicket = async (event) => {
+
+    event.preventDefault();
+
     try {
-      await apiRequest(`/tickets/${ticketId}`, {
-        method: "PUT",
-        body: JSON.stringify({ status })
+
+      setSubmitting(true);
+
+      const result = await apiRequest("/tickets", {
+
+        method: "POST",
+
+        body: JSON.stringify(form)
+
       });
+
+      setForm(INITIAL_FORM);
+
+      showNotification(result.message);
 
       await loadTickets();
 
-      const updated = await apiRequest(`/tickets/${ticketId}`);
+    } catch (error) {
 
-      setSelectedTicket(updated);
+      showNotification(error.message, "error");
 
-      await refreshTicketConversation();
+    } finally {
 
-    } catch (err) {
-      alert(err.message);
+      setSubmitting(false);
+
     }
-  }
 
-  // DELETE TICKET
-  async function deleteTicket(ticketId) {
+  };
+
+  // ========================================
+  // UPDATE TICKET - ADMIN
+  // ========================================
+
+  const updateTicket = async (id, status) => {
+
+    if (!isAdmin) {
+
+      showNotification(
+        "Only administrators can update ticket status.",
+        "error"
+      );
+
+      return;
+
+    }
+
+    try {
+
+      await apiRequest(`/tickets/${id}`, {
+
+        method: "PUT",
+
+        body: JSON.stringify({ status })
+
+      });
+
+      showNotification("Ticket status updated successfully.");
+
+      await loadTickets();
+
+    } catch (error) {
+
+      showNotification(error.message, "error");
+
+    }
+
+  };
+
+  // ========================================
+  // DELETE TICKET - ADMIN
+  // ========================================
+
+  const deleteTicket = async (id) => {
+
+    if (!isAdmin) return;
+
     const confirmed = window.confirm(
       "Are you sure you want to delete this ticket?"
     );
@@ -257,493 +427,623 @@ function App() {
     if (!confirmed) return;
 
     try {
-      await apiRequest(`/tickets/${ticketId}`, {
+
+      const result = await apiRequest(`/tickets/${id}`, {
+
         method: "DELETE"
+
       });
 
-      setSelectedTicket(null);
+      showNotification(result.message);
 
       await loadTickets();
 
-      alert("Ticket deleted successfully");
+    } catch (error) {
 
-    } catch (err) {
-      alert(err.message);
+      showNotification(error.message, "error");
+
     }
-  }
 
-  // SEARCH
-  const filteredTickets = tickets.filter(ticket => {
-    const value = search.toLowerCase();
+  };
 
-    return (
-      String(ticket.TITLE || "").toLowerCase().includes(value) ||
-      String(ticket.CUSTOMER_NAME || "").toLowerCase().includes(value) ||
-      String(ticket.EMAIL || "").toLowerCase().includes(value)
-    );
-  });
+  // ========================================
+  // FILTER TICKETS
+  // ========================================
 
-  // DASHBOARD STATISTICS
+  const filteredTickets = useMemo(() => {
+
+    return tickets.filter(ticket => {
+
+      const searchText = search.toLowerCase();
+
+      const matchesSearch = [
+
+        ticket.TITLE,
+
+        ticket.CUSTOMER_NAME,
+
+        ticket.EMAIL,
+
+        ticket.DESCRIPTION,
+
+        ticket.CATEGORY,
+
+        ticket.ROWID
+
+      ].some(value =>
+        String(value || "").toLowerCase().includes(searchText)
+      );
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        ticket.STATUS === statusFilter;
+
+      const matchesPriority =
+        priorityFilter === "All" ||
+        ticket.PRIORITY_STATUS === priorityFilter;
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesPriority
+      );
+
+    });
+
+  }, [tickets, search, statusFilter, priorityFilter]);
+
+  // ========================================
+  // STATISTICS
+  // ========================================
+
   const totalTickets = tickets.length;
 
-  const openCount = tickets.filter(
+  const openTickets = tickets.filter(
     ticket => ticket.STATUS === "Open"
   ).length;
 
-  const progressCount = tickets.filter(
+  const progressTickets = tickets.filter(
     ticket => ticket.STATUS === "In Progress"
   ).length;
 
-  const resolvedCount = tickets.filter(
+  const resolvedTickets = tickets.filter(
     ticket => ticket.STATUS === "Resolved"
   ).length;
 
-  // LOADING
-  if (loading) {
+  const highPriority = tickets.filter(
+    ticket => ticket.PRIORITY_STATUS === "High"
+  ).length;
+
+  // ========================================
+  // AUTH LOADING
+  // ========================================
+
+  if (authLoading) {
+
     return (
-      <div style={styles.center}>
-        <h2>Loading QuickDesk...</h2>
+
+      <div className="loading-state">
+
+        <div className="loader"></div>
+
+        <p>Verifying your QuickDesk account...</p>
+
       </div>
+
     );
+
   }
 
-  // LOGIN SCREEN
+  // ========================================
+  // LOGIN
+  // ========================================
+
   if (!user) {
-    return (
-      <div style={styles.loginPage}>
-        <div style={styles.loginCard}>
-          <h1>QuickDesk</h1>
-
-          <p>Smart Support Ticket Management System</p>
-
-          {error && (
-            <p style={styles.error}>{error}</p>
-          )}
-
-          <button
-            style={styles.primaryButton}
-            onClick={() => {
-              window.location.href = LOGIN_URL;
-            }}
-          >
-            Login / Sign Up
-          </button>
-        </div>
-      </div>
-    );
+    return <LoginScreen message={authMessage} />;
   }
 
-  // MAIN DASHBOARD
+  // ========================================
+  // DASHBOARD
+  // ========================================
+
   return (
-    <div style={styles.app}>
 
-      {/* HEADER WITH LOGOUT BUTTON */}
+    <div className="app">
 
-      <header style={styles.header}>
+      {/* SIDEBAR */}
 
-        <div>
-          <h1 style={{ margin: 0 }}>QuickDesk</h1>
+      <aside className="sidebar">
 
-          <small>Smart Support Management</small>
+        <div className="brand">
+
+          <div className="brand-icon">Q</div>
+
+          <div>
+            <h2>QuickDesk</h2>
+            <span>Support Management</span>
+          </div>
+
         </div>
 
-        <div style={styles.profile}>
+        <div className="sidebar-section">
 
-          <div style={styles.userInformation}>
-            <strong>
-              {user.first_name || user.email}
-            </strong>
+          <p className="sidebar-label">WORKSPACE</p>
 
-            <div style={{ fontSize: 12 }}>
-              {isAdmin ? "Administrator" : "Customer"}
+          <a href="#dashboard" className="nav-item active">
+            <span>▦</span>
+            Dashboard
+          </a>
+
+          <a href="#create-ticket" className="nav-item">
+            <span>＋</span>
+            Create Ticket
+          </a>
+
+          <a href="#tickets" className="nav-item">
+            <span>▤</span>
+            {isAdmin ? "All Tickets" : "My Tickets"}
+          </a>
+
+        </div>
+
+        <div className="sidebar-bottom">
+
+          <div className="admin-profile">
+
+            <div className="avatar">
+              {fullName.charAt(0).toUpperCase()}
             </div>
+
+            <div className="profile-details">
+
+              <strong>{fullName}</strong>
+
+              <span>{user.role}</span>
+
+            </div>
+
           </div>
 
           <button
-            style={styles.logoutButton}
-            onClick={logout}
+            className="logout-btn"
+            onClick={handleLogout}
           >
-            ↪ Logout
+            ↪ Sign Out
           </button>
 
         </div>
 
-      </header>
+      </aside>
 
-      <main style={styles.container}>
+      {/* MAIN CONTENT */}
 
-        {/* TICKET DETAILS PAGE */}
+      <main className="main-content">
 
-        {selectedTicket ? (
+        <header className="topbar">
 
-          <section>
+          <div>
+
+            <h1>{isAdmin ? "Admin Dashboard" : "Customer Dashboard"}</h1>
+
+            <p>
+              {isAdmin
+                ? "Manage all customer support operations."
+                : "Track and manage your support requests."}
+            </p>
+
+          </div>
+
+          <div className="topbar-actions">
+
+            <span className="logged-user">
+              {fullName}
+            </span>
 
             <button
-              style={styles.secondaryButton}
-              onClick={() => {
-                setSelectedTicket(null);
-                setComments([]);
-                setActivities([]);
-              }}
+              className="refresh-btn"
+              onClick={loadTickets}
+              disabled={loading}
             >
-              ← Back to Dashboard
+              ↻ Refresh
             </button>
 
-            <div style={styles.detailsCard}>
+            <button
+              onClick={handleLogout}
+              style={{
+                marginLeft: 12,
+                background: "#ef4444",
+                color: "white",
+                border: "none",
+                borderRadius: 8,
+                padding: "12px 20px",
+                cursor: "pointer",
+                fontWeight: "bold"
+              }}
+            >
+              Logout
+            </button>
 
-              <h2>{selectedTicket.TITLE}</h2>
+          </div>
 
-              <p>{selectedTicket.DESCRIPTION}</p>
+        </header>
 
-              <div style={styles.infoGrid}>
+        <div className="content-wrapper">
 
-                <div>
-                  <strong>Customer</strong>
-                  <p>{selectedTicket.CUSTOMER_NAME}</p>
-                </div>
+          {/* NOTIFICATION */}
 
-                <div>
-                  <strong>Email</strong>
-                  <p>{selectedTicket.EMAIL}</p>
-                </div>
+          {notification && (
 
-                <div>
-                  <strong>Category</strong>
-                  <p>{selectedTicket.CATEGORY}</p>
-                </div>
+            <div className={`notification ${notification.type}`}>
 
-                <div>
-                  <strong>Priority</strong>
-                  <p>{selectedTicket.PRIORITY_STATUS}</p>
-                </div>
-
-              </div>
-
-              <div style={styles.statusArea}>
-
-                <strong>Status: </strong>
-
-                {isAdmin ? (
-
-                  <select
-                    value={selectedTicket.STATUS}
-                    onChange={event =>
-                      updateStatus(
-                        selectedTicket.ROWID,
-                        event.target.value
-                      )
-                    }
-                    style={styles.input}
-                  >
-                    <option value="Open">Open</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Resolved">Resolved</option>
-                  </select>
-
-                ) : (
-
-                  <span>{selectedTicket.STATUS}</span>
-
-                )}
-
-              </div>
+              {notification.message}
 
             </div>
 
-            {/* CONVERSATION AND ACTIVITY */}
+          )}
 
-            <div style={styles.twoColumns}>
+          {/* DASHBOARD */}
 
-              <section style={styles.detailsCard}>
+          <section id="dashboard">
 
-                <h2>Conversation</h2>
+            <div className="welcome-banner">
 
-                <div style={styles.commentList}>
+              <div>
 
-                  {comments.length === 0 ? (
+                <span className="welcome-tag">
+                  {isAdmin ? "ADMIN WORKSPACE" : "CUSTOMER WORKSPACE"}
+                </span>
 
-                    <p>No messages yet. Start the conversation.</p>
+                <h2>Welcome back, {fullName}!</h2>
 
-                  ) : (
+                <p>
+                  {isAdmin
+                    ? "Here is an overview of all support tickets."
+                    : "Here is an overview of your support tickets."}
+                </p>
 
-                    comments.map(comment => (
+              </div>
 
-                      <div
-                        key={comment.ROWID}
-                        style={styles.comment}
-                      >
+              <a href="#create-ticket" className="banner-btn">
+                + Create New Ticket
+              </a>
 
-                        <div style={styles.commentHeader}>
+            </div>
 
-                          <strong>{comment.USER_NAME}</strong>
+            {/* STATISTICS */}
 
-                          <span style={styles.roleBadge}>
-                            {comment.USER_ROLE}
-                          </span>
+            <div className="stats-grid">
 
-                        </div>
+              <div className="stat-card">
 
-                        <p>{comment.MESSAGE}</p>
-
-                        <small>{comment.CREATEDTIME}</small>
-
-                      </div>
-
-                    ))
-
-                  )}
-
+                <div className="stat-top">
+                  <span>Total Tickets</span>
+                  <div className="stat-icon purple">▤</div>
                 </div>
 
-                <form onSubmit={sendComment}>
+                <h2>{totalTickets}</h2>
 
-                  <textarea
-                    style={styles.textarea}
-                    placeholder="Write your message..."
-                    value={commentText}
-                    onChange={event =>
-                      setCommentText(event.target.value)
-                    }
-                    maxLength={3000}
-                    required
-                  />
+                <p>{isAdmin ? "All support requests" : "Your support requests"}</p>
 
-                  <button
-                    style={styles.primaryButton}
-                    disabled={sending}
-                  >
-                    {sending ? "Sending..." : "Send Message"}
-                  </button>
+              </div>
 
-                </form>
+              <div className="stat-card">
 
-              </section>
-
-              {/* ACTIVITY TIMELINE */}
-
-              <section style={styles.detailsCard}>
-
-                <h2>Activity Timeline</h2>
-
-                <div style={styles.timeline}>
-
-                  {activities.map((activity, index) => (
-
-                    <div
-                      key={activity.rowId || index}
-                      style={styles.timelineItem}
-                    >
-
-                      <div style={styles.timelineDot} />
-
-                      <div>
-
-                        <strong>{activity.userName}</strong>
-
-                        <p style={{ margin: "6px 0" }}>
-                          {activity.message}
-                        </p>
-
-                        <small>
-                          {activity.createdTime || "Time unavailable"}
-                        </small>
-
-                      </div>
-
-                    </div>
-
-                  ))}
-
+                <div className="stat-top">
+                  <span>Open Tickets</span>
+                  <div className="stat-icon orange">◷</div>
                 </div>
 
-              </section>
+                <h2>{openTickets}</h2>
+
+                <p>Awaiting attention</p>
+
+              </div>
+
+              <div className="stat-card">
+
+                <div className="stat-top">
+                  <span>In Progress</span>
+                  <div className="stat-icon blue">↻</div>
+                </div>
+
+                <h2>{progressTickets}</h2>
+
+                <p>Currently being handled</p>
+
+              </div>
+
+              <div className="stat-card">
+
+                <div className="stat-top">
+                  <span>Resolved</span>
+                  <div className="stat-icon green">✓</div>
+                </div>
+
+                <h2>{resolvedTickets}</h2>
+
+                <p>Successfully completed</p>
+
+              </div>
 
             </div>
 
             {isAdmin && (
 
-              <button
-                style={styles.deleteButton}
-                onClick={() =>
-                  deleteTicket(selectedTicket.ROWID)
-                }
-              >
-                Delete Ticket
-              </button>
+              <div className="overview-strip">
+
+                <div>
+                  <span className="overview-dot red"></span>
+                  High Priority Tickets
+                </div>
+
+                <strong>{highPriority}</strong>
+
+              </div>
 
             )}
 
           </section>
 
-        ) : (
+          {/* CREATE TICKET */}
 
-          <>
+          <section id="create-ticket" className="content-panel">
 
-            {/* DASHBOARD */}
+            <div className="panel-heading">
 
-            <h2>
-              {isAdmin ? "Admin Dashboard" : "My Tickets"}
-            </h2>
+              <div>
+                <span className="panel-tag">NEW REQUEST</span>
+                <h2>Create Support Ticket</h2>
+                <p>Describe the issue you need assistance with.</p>
+              </div>
 
-            {/* STATISTICS */}
-
-            <div style={styles.stats}>
-
-              <Stat
-                title="Total Tickets"
-                value={totalTickets}
-              />
-
-              <Stat
-                title="Open"
-                value={openCount}
-              />
-
-              <Stat
-                title="In Progress"
-                value={progressCount}
-              />
-
-              <Stat
-                title="Resolved"
-                value={resolvedCount}
-              />
+              <div className="heading-icon">＋</div>
 
             </div>
 
-            {/* CREATE TICKET */}
+            <form onSubmit={createTicket}>
 
-            <section style={styles.detailsCard}>
+              <div className="form-grid">
 
-              <h2>Create New Ticket</h2>
+                <div className="form-group">
 
-              <form onSubmit={createTicket}>
-
-                <div style={styles.formGrid}>
+                  <label>Ticket Title *</label>
 
                   <input
-                    style={styles.input}
-                    placeholder="Ticket title"
+                    name="title"
+                    placeholder="Example: Login problem"
                     value={form.title}
-                    onChange={event =>
-                      setForm({
-                        ...form,
-                        title: event.target.value
-                      })
-                    }
+                    onChange={handleChange}
                     required
                   />
 
+                </div>
+
+                <div className="form-group">
+
+                  <label>Customer Name *</label>
+
                   <input
-                    style={styles.input}
+                    name="customer_name"
                     placeholder="Customer name"
                     value={form.customer_name}
-                    onChange={event =>
-                      setForm({
-                        ...form,
-                        customer_name: event.target.value
-                      })
-                    }
+                    onChange={handleChange}
                     required
                   />
+
+                </div>
+
+                <div className="form-group">
+
+                  <label>Email Address *</label>
 
                   <input
-                    style={styles.input}
                     type="email"
-                    placeholder="Email address"
+                    name="email"
+                    placeholder="customer@example.com"
                     value={form.email}
-                    onChange={event =>
-                      setForm({
-                        ...form,
-                        email: event.target.value
-                      })
-                    }
+                    onChange={handleChange}
                     required
                   />
 
-                  <select
-                    style={styles.input}
-                    value={form.category}
-                    onChange={event =>
-                      setForm({
-                        ...form,
-                        category: event.target.value
-                      })
-                    }
-                  >
-                    <option value="Technical">Technical Support</option>
-                    <option>Billing</option>
-                    <option>Account</option>
-                    <option>General</option>
-                  </select>
+                </div>
+
+                <div className="form-group">
+
+                  <label>Category *</label>
 
                   <select
-                    style={styles.input}
-                    value={form.priority_status}
-                    onChange={event =>
-                      setForm({
-                        ...form,
-                        priority_status: event.target.value
-                      })
-                    }
+                    name="category"
+                    value={form.category}
+                    onChange={handleChange}
+                    required
                   >
-                    <option>Low</option>
-                    <option>Medium</option>
-                    <option>High</option>
+
+                    <option value="">Choose category</option>
+                    <option value="Technical">Technical</option>
+                    <option value="Billing">Billing</option>
+                    <option value="Account">Account</option>
+                    <option value="General">General</option>
+
                   </select>
 
                 </div>
 
+                <div className="form-group">
+
+                  <label>Priority *</label>
+
+                  <select
+                    name="priority_status"
+                    value={form.priority_status}
+                    onChange={handleChange}
+                    required
+                  >
+
+                    <option value="">Choose priority</option>
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+
+                  </select>
+
+                </div>
+
+              </div>
+
+              <div className="form-group description-group">
+
+                <label>Issue Description *</label>
+
                 <textarea
-                  style={styles.textarea}
-                  placeholder="Describe your issue..."
+                  name="description"
+                  placeholder="Describe the issue in detail..."
                   value={form.description}
-                  onChange={event =>
-                    setForm({
-                      ...form,
-                      description: event.target.value
-                    })
-                  }
+                  onChange={handleChange}
                   required
                 />
 
-                <button style={styles.primaryButton}>
-                  Create Ticket
+              </div>
+
+              <div className="form-footer">
+
+                <p>* Required fields</p>
+
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={submitting}
+                >
+
+                  {submitting
+                    ? "Creating Ticket..."
+                    : "＋ Create Support Ticket"}
+
                 </button>
 
-              </form>
+              </div>
 
-            </section>
+            </form>
 
-            {/* TICKET LIST */}
+          </section>
 
-            <section style={styles.detailsCard}>
+          {/* TICKETS */}
 
-              <h2>
-                {isAdmin ? "All Tickets" : "My Tickets"}
-              </h2>
+          <section id="tickets" className="content-panel">
 
-              <input
-                style={styles.input}
-                placeholder="Search tickets..."
-                value={search}
-                onChange={event =>
-                  setSearch(event.target.value)
-                }
-              />
+            <div className="panel-heading">
 
-              <div style={{ overflowX: "auto" }}>
+              <div>
 
-                <table style={styles.table}>
+                <span className="panel-tag">TICKET MANAGEMENT</span>
+
+                <h2>
+                  {isAdmin ? "All Support Tickets" : "My Support Tickets"}
+                </h2>
+
+                <p>
+                  {isAdmin
+                    ? "Manage customer support requests."
+                    : "Track your submitted support requests."}
+                </p>
+
+              </div>
+
+              <span className="ticket-count">
+                {filteredTickets.length} Tickets
+              </span>
+
+            </div>
+
+            {/* FILTERS */}
+
+            <div className="filter-toolbar">
+
+              <div className="search-box">
+
+                <span>⌕</span>
+
+                <input
+                  placeholder="Search tickets..."
+                  value={search}
+                  onChange={event => setSearch(event.target.value)}
+                />
+
+              </div>
+
+              <select
+                value={statusFilter}
+                onChange={event => setStatusFilter(event.target.value)}
+              >
+
+                <option value="All">All Statuses</option>
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+
+              </select>
+
+              <select
+                value={priorityFilter}
+                onChange={event => setPriorityFilter(event.target.value)}
+              >
+
+                <option value="All">All Priorities</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+
+              </select>
+
+            </div>
+
+            {/* TICKET TABLE */}
+
+            {loading ? (
+
+              <div className="loading-state">
+
+                <div className="loader"></div>
+
+                <p>Loading tickets...</p>
+
+              </div>
+
+            ) : filteredTickets.length === 0 ? (
+
+              <div className="empty-state">
+
+                <div>▤</div>
+
+                <h3>No tickets found</h3>
+
+                <p>No tickets match your search or filters.</p>
+
+              </div>
+
+            ) : (
+
+              <div className="table-wrapper">
+
+                <table>
 
                   <thead>
+
                     <tr>
-                      <th>Ticket</th>
-                      <th>Customer</th>
-                      <th>Priority</th>
-                      <th>Status</th>
-                      <th>Action</th>
+
+                      <th>TICKET</th>
+
+                      <th>CUSTOMER</th>
+
+                      <th>CATEGORY</th>
+
+                      <th>PRIORITY</th>
+
+                      <th>STATUS</th>
+
+                      {isAdmin && <th>ACTIONS</th>}
+
                     </tr>
+
                   </thead>
 
                   <tbody>
@@ -752,38 +1052,113 @@ function App() {
 
                       <tr key={ticket.ROWID}>
 
-                        <td>{ticket.TITLE}</td>
+                        <td>
 
-                        <td>{ticket.CUSTOMER_NAME}</td>
+                          <div className="ticket-title">
 
-                        <td>{ticket.PRIORITY_STATUS}</td>
+                            <strong>{ticket.TITLE}</strong>
 
-                        <td>{ticket.STATUS}</td>
+                            <span>#{ticket.ROWID}</span>
+
+                          </div>
+
+                        </td>
 
                         <td>
 
-                          <button
-                            style={styles.secondaryButton}
-                            onClick={() => openTicket(ticket)}
-                          >
-                            View Details
-                          </button>
+                          <div className="customer-info">
+
+                            <strong>{ticket.CUSTOMER_NAME}</strong>
+
+                            <span>{ticket.EMAIL}</span>
+
+                          </div>
 
                         </td>
+
+                        <td>
+
+                          <span className="category-badge">
+                            {ticket.CATEGORY}
+                          </span>
+
+                        </td>
+
+                        <td>
+
+                          <span
+                            className={`priority-badge ${
+                              String(ticket.PRIORITY_STATUS || "").toLowerCase()
+                            }`}
+                          >
+                            {ticket.PRIORITY_STATUS}
+                          </span>
+
+                        </td>
+
+                        <td>
+
+                          {isAdmin ? (
+
+                            <select
+                              className={`status-select ${
+                                String(ticket.STATUS || "")
+                                  .toLowerCase()
+                                  .replace(" ", "-")
+                              }`}
+                              value={ticket.STATUS}
+                              onChange={event =>
+                                updateTicket(
+                                  ticket.ROWID,
+                                  event.target.value
+                                )
+                              }
+                            >
+
+                              <option value="Open">Open</option>
+
+                              <option value="In Progress">
+                                In Progress
+                              </option>
+
+                              <option value="Resolved">Resolved</option>
+
+                            </select>
+
+                          ) : (
+
+                            <span
+                              className={`status-select ${
+                                String(ticket.STATUS || "")
+                                  .toLowerCase()
+                                  .replace(" ", "-")
+                              }`}
+                            >
+                              {ticket.STATUS}
+                            </span>
+
+                          )}
+
+                        </td>
+
+                        {isAdmin && (
+
+                          <td>
+
+                            <button
+                              className="delete-btn"
+                              onClick={() => deleteTicket(ticket.ROWID)}
+                            >
+                              Delete
+                            </button>
+
+                          </td>
+
+                        )}
 
                       </tr>
 
                     ))}
-
-                    {filteredTickets.length === 0 && (
-
-                      <tr>
-                        <td colSpan="5">
-                          No tickets found.
-                        </td>
-                      </tr>
-
-                    )}
 
                   </tbody>
 
@@ -791,253 +1166,26 @@ function App() {
 
               </div>
 
-            </section>
+            )}
 
-          </>
+          </section>
 
-        )}
+        </div>
+
+        <footer className="footer">
+
+          <p>© 2026 QuickDesk. All rights reserved.</p>
+
+          <span>Powered by Zoho Catalyst</span>
+
+        </footer>
 
       </main>
 
     </div>
+
   );
+
 }
-
-// STATISTICS COMPONENT
-
-function Stat({ title, value }) {
-  return (
-    <div style={styles.statCard}>
-      <p>{title}</p>
-      <h2>{value}</h2>
-    </div>
-  );
-}
-
-// STYLING
-
-const styles = {
-
-  app: {
-    minHeight: "100vh",
-    background: "#f4f5fb",
-    fontFamily: "Arial, sans-serif",
-    color: "#20233a"
-  },
-
-  header: {
-    background: "#241b48",
-    color: "white",
-    padding: "20px 5%",
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 15
-  },
-
-  profile: {
-    display: "flex",
-    alignItems: "center",
-    gap: 20
-  },
-
-  userInformation: {
-    textAlign: "right"
-  },
-
-  logoutButton: {
-    background: "#ef4444",
-    color: "#ffffff",
-    border: "none",
-    padding: "12px 22px",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontWeight: "bold",
-    fontSize: "14px"
-  },
-
-  container: {
-    width: "90%",
-    maxWidth: 1250,
-    margin: "30px auto"
-  },
-
-  loginPage: {
-    minHeight: "100vh",
-    display: "grid",
-    placeItems: "center",
-    background: "#241b48"
-  },
-
-  loginCard: {
-    background: "white",
-    padding: 40,
-    borderRadius: 15,
-    textAlign: "center",
-    width: "min(350px, 85%)"
-  },
-
-  center: {
-    minHeight: "100vh",
-    display: "grid",
-    placeItems: "center"
-  },
-
-  detailsCard: {
-    background: "white",
-    padding: 25,
-    borderRadius: 12,
-    margin: "20px 0",
-    boxShadow: "0 3px 15px rgba(0,0,0,0.05)"
-  },
-
-  stats: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-    gap: 15
-  },
-
-  statCard: {
-    background: "white",
-    padding: 20,
-    borderRadius: 12,
-    marginTop: 15
-  },
-
-  formGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: 12,
-    marginBottom: 12
-  },
-
-  input: {
-    width: "100%",
-    boxSizing: "border-box",
-    padding: 12,
-    border: "1px solid #ddd",
-    borderRadius: 7,
-    margin: "8px 0",
-    fontSize: 14
-  },
-
-  textarea: {
-    width: "100%",
-    minHeight: 100,
-    boxSizing: "border-box",
-    padding: 12,
-    border: "1px solid #ddd",
-    borderRadius: 7,
-    margin: "10px 0",
-    fontFamily: "Arial, sans-serif",
-    fontSize: 14
-  },
-
-  primaryButton: {
-    background: "#6546d7",
-    color: "white",
-    border: "none",
-    padding: "12px 20px",
-    borderRadius: 7,
-    cursor: "pointer",
-    marginTop: 8
-  },
-
-  secondaryButton: {
-    background: "#eeeafd",
-    color: "#5134b5",
-    border: "none",
-    padding: "9px 13px",
-    borderRadius: 6,
-    cursor: "pointer",
-    margin: "8px 0"
-  },
-
-  deleteButton: {
-    background: "#d93636",
-    color: "white",
-    border: "none",
-    padding: "12px 18px",
-    borderRadius: 7,
-    cursor: "pointer"
-  },
-
-  table: {
-    width: "100%",
-    borderCollapse: "collapse",
-    marginTop: 15,
-    textAlign: "left"
-  },
-
-  infoGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-    gap: 15
-  },
-
-  statusArea: {
-    marginTop: 15
-  },
-
-  twoColumns: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-    gap: 20
-  },
-
-  commentList: {
-    maxHeight: 400,
-    overflowY: "auto"
-  },
-
-  comment: {
-    padding: 15,
-    borderRadius: 8,
-    background: "#f5f3fc",
-    marginBottom: 12
-  },
-
-  commentHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    gap: 10
-  },
-
-  roleBadge: {
-    fontSize: 11,
-    background: "#e5ddff",
-    padding: "4px 8px",
-    borderRadius: 10
-  },
-
-  timeline: {
-    marginTop: 20
-  },
-
-  timelineItem: {
-    display: "flex",
-    gap: 15,
-    paddingBottom: 25,
-    borderLeft: "2px solid #ddd",
-    paddingLeft: 18,
-    position: "relative"
-  },
-
-  timelineDot: {
-    width: 10,
-    height: 10,
-    borderRadius: "50%",
-    background: "#6546d7",
-    position: "absolute",
-    left: -6,
-    top: 4
-  },
-
-  error: {
-    color: "red"
-  }
-
-};
 
 export default App;
