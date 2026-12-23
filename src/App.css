@@ -965,3 +965,56 @@ tbody tr:hover {
 .login-footer {
   display: block;
 }
+
+/* Top bar and sidebar extras */
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logged-user {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.logout-btn {
+  width: 100%;
+  margin-top: 16px;
+  padding: 11px;
+  background: #39345f;
+  color: white;
+  border: none;
+  border-radius: 8px;
+}
+
+.logout-btn:hover {
+  background: #ef4444;
+}
+
+/* Remove the grey button border */
+.primary-btn {
+  border: none;
+}
+
+/* Login text spacing */
+.login-subtitle {
+  margin-top: 8px;
+}
+
+.login-divider {
+  height: 1px;
+  background: #e5e5ed;
+  margin: 24px 0;
+}
+
+.login-card h2 {
+  margin: 0 0 8px;
+}
+
+@media (max-width: 800px) {
+  .logout-btn {
+    font-size: 10px;
+    padding: 8px 2px;
+  }
+}
