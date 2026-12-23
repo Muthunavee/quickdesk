@@ -4,8 +4,7 @@ import "./App.css";
 const API_BASE =
   "https://quickdesk-951657247.development.catalystserverless.com/server/quickdesk-function";
 
-const LOGIN_URL =
-  "https://quickdesk-951657247.development.catalystserverless.com/__catalyst/auth/login";
+const LOGIN_URL = window.location.origin + "/__catalyst/auth/login";
 
 const INITIAL_FORM = {
   title: "",
